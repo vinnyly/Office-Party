@@ -11,6 +11,9 @@ public class PlayerThrower : MonoBehaviour
     public float maxPitch = 45f;
     public Transform cameraTransform;
 
+    [Header("Animation")]
+    public Animator animator;
+
     [Header("Bin Aim (Optional)")]
     public Transform binTarget;
     public float binAimHeightOffset = 0.35f;
@@ -49,6 +52,8 @@ public class PlayerThrower : MonoBehaviour
         controller = GetComponent<CharacterController>();
         if (cameraTransform == null && Camera.main != null)
             cameraTransform = Camera.main.transform;
+        if (animator == null)
+            animator = GetComponentInChildren<Animator>();
 
         BuildVisibleGuideDots();
         SetGuideDotsVisible(false);
@@ -107,6 +112,12 @@ public class PlayerThrower : MonoBehaviour
 
         float h = Input.GetAxis("Horizontal");
         float v = Input.GetAxis("Vertical");
+        Vector2 inputDir = new Vector2(h, v);
+        float currentSpeed = inputDir.sqrMagnitude > 0.001f ? walkSpeed : 0f;
+
+        if (animator != null)
+            animator.SetFloat("Speed", currentSpeed);
+
         Vector3 move = (transform.right * h + transform.forward * v).normalized * walkSpeed;
 
         if (controller.isGrounded && verticalVelocity < 0f)
