@@ -22,6 +22,19 @@ public class IntroController : MonoBehaviour
 
     private void Start()
     {
+        if (BinScoreZone.SkipIntroOnReload)
+        {
+            if (introPanel != null)
+                introPanel.SetActive(false);
+
+            if (playerThrower != null)
+                playerThrower.enabled = true;
+
+            Time.timeScale = 1f;
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+            return;
+        }
         ShowIntro();
     }
 

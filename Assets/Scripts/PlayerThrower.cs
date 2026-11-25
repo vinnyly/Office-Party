@@ -14,35 +14,41 @@ public class PlayerThrower : MonoBehaviour
     [Header("Animation")]
     public Animator animator;
 
-    [Header("Bin Aim (Optional)")]
+    [Header("Subtle Bin Aim Assist")]
     public Transform binTarget;
-    public float binAimHeightOffset = 0.35f;
-    public float aimSnapSpeed = 8f;
+    public float binAimHeightOffset = 0.05f;
+    public bool alwaysAssistWhenLookingNearBin = true;
+    public float autoAssistRange = 12f;
+    [Range(1f, 45f)] public float autoAssistConeAngle = 8f;
+    [Range(0f, 1f)] public float aimAssistStrength = 0.25f;
+    public float assistedArcHeight = 0.45f;
 
     [Header("Paper (P = Spawn, Space = Throw)")]
     public GameObject paperPrefab;
     public Transform throwPoint;
     public float paperScaleInHand = 5f;
-    public float throwForce = 3f;
-    public float upwardArc = 1.2f;
+    public float throwForce = 9f;
+    public float upwardArc = 0f;
 
     [Header("Wind Resistance (Slows After Delay)")]
-    public float slowdownDelay = 0.7f;
-    public float baseLinearDamping = 0.15f;
-    public float airDragRampSpeed = 2.0f;
-    public float maxLinearDamping = 3.0f;
+    public float slowdownDelay = 1.4f;
+    public float baseLinearDamping = 0.05f;
+    public float airDragRampSpeed = 1.0f;
+    public float maxLinearDamping = 1.5f;
 
     [Header("Dotted Trajectory Guide")]
-    public int dotCount = 16;
-    public int fixedStepsPerDot = 4;
+    public int dotCount = 20;
+    public int fixedStepsPerDot = 3;
     public float dotSize = 0.14f;
     public Color dotColor = Color.yellow;
+    public Color lockedOnDotColor = Color.green;
 
     private CharacterController controller;
     private float pitch;
     private float verticalVelocity;
     private Rigidbody heldPaperRb;
     private bool isBinAiming;
+    private Material sharedDotMat;
 
     private readonly List<Transform> guideDots = new List<Transform>();
     private readonly List<PaperFlightTracker> activeFlights = new List<PaperFlightTracker>();
@@ -54,6 +60,13 @@ public class PlayerThrower : MonoBehaviour
             cameraTransform = Camera.main.transform;
         if (animator == null)
             animator = GetComponentInChildren<Animator>();
+
+        if (binTarget == null)
+        {
+            GameObject binObj = GameObject.Find("BinScoreZone");
+            if (binObj == null) binObj = GameObject.Find("ScoreZone");
+            if (binObj != null) binTarget = binObj.transform;
+        }
 
         BuildVisibleGuideDots();
         SetGuideDotsVisible(false);
@@ -71,6 +84,8 @@ public class PlayerThrower : MonoBehaviour
 
     private void Update()
     {
+        if (Time.timeScale == 0f) return;
+        
         HandleCursorLock();
         HandleLookAndMove();
         HandleAimToggle();
@@ -153,17 +168,19 @@ public class PlayerThrower : MonoBehaviour
             heldPaperRb.isKinematic = true;
             heldPaperRb.useGravity = false;
             heldPaperRb.linearDamping = baseLinearDamping;
+            heldPaperRb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         }
     }
 
     private void ThrowHeldPaper()
     {
-        Vector3 impulse = GetThrowImpulse();
+        Vector3 impulse = GetThrowImpulse(out _);
 
         heldPaperRb.transform.SetParent(null);
         heldPaperRb.isKinematic = false;
         heldPaperRb.useGravity = true;
         heldPaperRb.linearDamping = baseLinearDamping;
+        heldPaperRb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
         Collider col = heldPaperRb.GetComponent<Collider>();
         if (col != null) col.enabled = true;
@@ -182,19 +199,67 @@ public class PlayerThrower : MonoBehaviour
         SetGuideDotsVisible(false);
     }
 
-    private Vector3 GetThrowImpulse()
+    private bool ShouldAssistBin(Vector3 origin, Vector3 lookDir, out Vector3 targetPos)
     {
+        targetPos = Vector3.zero;
+        if (binTarget == null || !alwaysAssistWhenLookingNearBin) return false;
+
+        targetPos = binTarget.position + Vector3.up * binAimHeightOffset;
+        Vector3 toTarget = targetPos - origin;
+        if (toTarget.magnitude > autoAssistRange) return false;
+
+        float angleToBin = Vector3.Angle(lookDir.normalized, toTarget.normalized);
+        return angleToBin <= autoAssistConeAngle;
+    }
+
+        private Vector3 GetThrowImpulse(out bool lockedOn)
+    {
+        lockedOn = false;
         Vector3 origin = throwPoint != null ? throwPoint.position : transform.position + Vector3.up;
-        Vector3 dir = cameraTransform != null ? cameraTransform.forward : transform.forward;
+        float mass = (heldPaperRb != null && heldPaperRb.mass > 0.0001f) ? heldPaperRb.mass : 1f;
 
-        if (isBinAiming && binTarget != null)
-        {
-            Vector3 targetPos = binTarget.position + Vector3.up * binAimHeightOffset;
-            Vector3 toBin = (targetPos - origin).normalized;
-            dir = Vector3.Slerp(dir, toBin, Time.deltaTime * aimSnapSpeed).normalized;
-        }
+        // Horizontal forward direction from player yaw (left/right)
+        Vector3 flatForward = new Vector3(transform.forward.x, 0f, transform.forward.z).normalized;
+        if (flatForward.sqrMagnitude < 0.001f)
+            flatForward = Vector3.forward;
 
-        return (dir.normalized * throwForce) + (Vector3.up * upwardArc);
+        // Convert camera pitch into a launch elevation angle:
+        // Looking up (negative pitch in Unity) raises launchAngle -> steeper/higher arc
+        // Looking down (positive pitch) lowers launchAngle -> flatter/longer shot
+        float pitchDeg = cameraTransform != null ? cameraTransform.localEulerAngles.x : 0f;
+        if (pitchDeg > 180f) pitchDeg -= 360f;
+        float launchAngleDeg = Mathf.Clamp(-pitchDeg + 20f, 5f, 75f);
+        float rad = launchAngleDeg * Mathf.Deg2Rad;
+
+        Vector3 launchDir = (flatForward * Mathf.Cos(rad)) + (Vector3.up * Mathf.Sin(rad));
+        Vector3 manualImpulse = launchDir.normalized * throwForce * mass;
+
+        if (!ShouldAssistBin(origin, cameraTransform != null ? cameraTransform.forward : flatForward, out Vector3 targetPos))
+            return manualImpulse;
+
+        Vector3 ballisticVel = CalculateBallisticVelocity(origin, targetPos, assistedArcHeight);
+        Vector3 assistedImpulse = ballisticVel * mass;
+
+        float blend = isBinAiming ? Mathf.Max(aimAssistStrength, 0.5f) : aimAssistStrength;
+        lockedOn = true;
+        return Vector3.Lerp(manualImpulse, assistedImpulse, blend);
+    }
+
+    private Vector3 CalculateBallisticVelocity(Vector3 start, Vector3 end, float extraArcHeight)
+    {
+        float g = Mathf.Abs(Physics.gravity.y);
+        float arcAboveTarget = Mathf.Max(0.15f, extraArcHeight);
+        float apexY = Mathf.Max(start.y, end.y) + arcAboveTarget;
+
+        float vy = Mathf.Sqrt(Mathf.Max(0.01f, 2f * g * (apexY - start.y)));
+        float timeUp = vy / g;
+        float timeDown = Mathf.Sqrt(Mathf.Max(0.01f, 2f * (apexY - end.y) / g));
+        float totalTime = Mathf.Clamp(timeUp + timeDown, 0.15f, 1.2f);
+
+        Vector3 horizontalDelta = new Vector3(end.x - start.x, 0f, end.z - start.z);
+        Vector3 vx = horizontalDelta / totalTime;
+
+        return vx + Vector3.up * vy;
     }
 
     private void BuildVisibleGuideDots()
@@ -203,11 +268,8 @@ public class PlayerThrower : MonoBehaviour
         if (unlitShader == null)
             unlitShader = Shader.Find("Universal Render Pipeline/Unlit");
 
-        Material sharedDotMat = unlitShader != null ? new Material(unlitShader) : null;
-        if (sharedDotMat != null && sharedDotMat.HasProperty("_Color"))
-            sharedDotMat.SetColor("_Color", dotColor);
-        else if (sharedDotMat != null && sharedDotMat.HasProperty("_BaseColor"))
-            sharedDotMat.SetColor("_BaseColor", dotColor);
+        sharedDotMat = unlitShader != null ? new Material(unlitShader) : null;
+        SetDotColor(dotColor);
 
         for (int i = 0; i < dotCount; i++)
         {
@@ -227,6 +289,15 @@ public class PlayerThrower : MonoBehaviour
         }
     }
 
+    private void SetDotColor(Color color)
+    {
+        if (sharedDotMat == null) return;
+        if (sharedDotMat.HasProperty("_Color"))
+            sharedDotMat.SetColor("_Color", color);
+        else if (sharedDotMat.HasProperty("_BaseColor"))
+            sharedDotMat.SetColor("_BaseColor", color);
+    }
+
     private void UpdateGuideDots()
     {
         bool hasPaperInHand = heldPaperRb != null && throwPoint != null;
@@ -237,7 +308,9 @@ public class PlayerThrower : MonoBehaviour
         float mass = (heldPaperRb.mass > 0.0001f) ? heldPaperRb.mass : 1f;
 
         Vector3 simPos = throwPoint.position;
-        Vector3 simVel = GetThrowImpulse() / mass;
+        Vector3 simVel = GetThrowImpulse(out bool lockedOn) / mass;
+        SetDotColor(lockedOn ? lockedOnDotColor : dotColor);
+
         float simDamping = baseLinearDamping;
         float simTime = 0f;
 
