@@ -1,0 +1,15 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!221 &22100000
+AnimatorOverrideController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Boss Carry
+  m_Controller: {fileID: 9100000, guid: e486be17194f6f44f951c0593d6083d1, type: 2}
+  m_Clips:
+  - m_OriginalClip: {fileID: -203655887218126122, guid: 11f2abaf8e9e7f74c9897e905caecb4c, type: 3}
+    m_OverrideClip: {fileID: -203655887218126122, guid: b438a8b8c627f8b4f90685f3e3ff09db, type: 3}
+  - m_OriginalClip: {fileID: -203655887218126122, guid: 27e045a797f702d4aa591670d1987511, type: 3}
+    m_OverrideClip: {fileID: -203655887218126122, guid: 30906c991c068b04fb2c6d25ee0e13c4, type: 3}

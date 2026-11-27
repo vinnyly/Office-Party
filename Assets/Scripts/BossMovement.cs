@@ -9,17 +9,30 @@ public class BossMovement : MonoBehaviour
     [SerializeField, Min(0.01f)]
     private float cellsPerSecond = 2f;
 
+    [SerializeField, Range(0.1f, 0.9f), Tooltip("Fraction of each step spent moving. The boss waits at the tile center for the rest.")]
+    private float stepTravelFraction = 0.35f;
+
     [SerializeField]
     private float heightOffset = 1f;
 
     private BoardGrid grid;
     private PlayerMovement[] players;
+    private static readonly int IsWalking = Animator.StringToHash("IsWalking");
+    private Animator characterAnimator;
+    private int lastWalkFrame = -1;
 
     private float currentCellsPerSecond;
     private Vector2Int currentCell;
     private Vector2Int destinationCell;
     private Vector3 targetPosition;
-    private bool isMoving;
+    private bool stepInProgress;
+    private float stepProgress;
+
+    private const double TargetLockSeconds = 5.0;
+    private PlayerMovement chaseTarget;
+    private Vector2Int chaseDirection;
+    private double movementTime;
+    private double canRetargetAt;
 
     private readonly List<Vector2Int> patrol = new List<Vector2Int>();
     private int patrolIndex;
@@ -34,6 +47,92 @@ public class BossMovement : MonoBehaviour
 
     public float BaseSpeed => cellsPerSecond;
     public float CurrentSpeed => currentCellsPerSecond;
+
+    public PlayerMovement Captive { get; private set; }
+    public Transform Facing => characterAnimator != null ? characterAnimator.transform : transform;
+    private RuntimeAnimatorController normalController;
+    private System.Random escapeRandom;
+    private Vector2Int lastDirection;
+    private readonly Vector2Int[] escapeOptions = new Vector2Int[4];
+
+    public Vector3 CarryAnchor
+    {
+        get
+        {
+            if (characterAnimator != null && characterAnimator.isHuman)
+            {
+                var left = characterAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+                var right = characterAnimator.GetBoneTransform(HumanBodyBones.RightHand);
+                if (left != null && right != null)
+                    return (left.position + right.position) * 0.5f;
+            }
+            return transform.position + (Vector3.up + Facing.forward * 0.35f) * grid.cellSize;
+        }
+    }
+
+    public void PickUp(PlayerMovement player, RuntimeAnimatorController bossCarry, RuntimeAnimatorController flailing)
+    {
+        Captive = player;
+        chaseTarget = null;
+        chaseDirection = Vector2Int.zero;
+        canRetargetAt = 0;
+        if (characterAnimator != null && bossCarry != null)
+            characterAnimator.runtimeAnimatorController = bossCarry;
+        player.BeginCarry(this, flailing);
+    }
+
+    public void Release()
+    {
+        if (Captive == null)
+            return;
+        Captive.DropAt(grid.WorldToCell(transform.position));
+        Captive = null;
+        if (characterAnimator != null)
+            characterAnimator.runtimeAnimatorController = normalController;
+        lastWalkFrame = -1;
+    }
+
+    private Vector2Int ChooseEscapeCell()
+    {
+        // Keep a clear heading. At a junction, prefer clear routes over occupied sightlines.
+        int count = 0;
+        int bestRank = -1;
+        foreach (var direction in Directions)
+        {
+            if (!grid.IsWalkable(currentCell + direction))
+                continue;
+
+            bool clear = true;
+            foreach (var player in players)
+            {
+                if (!IsVisible(player))
+                    continue;
+                Vector3 offset = player.Position - transform.position;
+                if (offset.x * direction.x + offset.z * direction.y > 0f)
+                {
+                    clear = false;
+                    break;
+                }
+            }
+
+            int rank = !clear ? 0 : direction == lastDirection ? 3 : direction == -lastDirection ? 1 : 2;
+            if (rank < bestRank)
+                continue;
+            if (rank > bestRank)
+            {
+                bestRank = rank;
+                count = 0;
+            }
+            escapeOptions[count++] = direction;
+        }
+        return count == 0 ? currentCell : currentCell + escapeOptions[escapeRandom.Next(count)];
+    }
+
+    private void LateUpdate()
+    {
+        if (characterAnimator != null && characterAnimator.runtimeAnimatorController != null)
+            characterAnimator.SetBool(IsWalking, lastWalkFrame == Time.frameCount);
+    }
 
     // Resets the boss at its base speed and builds the patrol for this round's seed.
     public bool Initialize(
@@ -65,9 +164,19 @@ public class BossMovement : MonoBehaviour
         }
 
         currentCellsPerSecond = initialSpeed;
+        characterAnimator = GetComponentInChildren<Animator>(true);
+        normalController = characterAnimator != null ? characterAnimator.runtimeAnimatorController : null;
+        escapeRandom = new System.Random(seed);
+        lastDirection = Vector2Int.zero;
+        lastWalkFrame = -1;
         currentCell = startCell;
         transform.position = GetPosition(startCell);
-        isMoving = false;
+        stepInProgress = false;
+        stepProgress = 0f;
+        chaseTarget = null;
+        chaseDirection = Vector2Int.zero;
+        movementTime = 0;
+        canRetargetAt = 0;
 
         GeneratePatrol(seed);
         return true;
@@ -108,46 +217,85 @@ public class BossMovement : MonoBehaviour
         patrolIndex = 0;
     }
 
-    // Finishes the current step before choosing another patrol or chase move.
+    // Each beat covers one adjacent tile and includes a pause at its center.
     public void Tick(float deltaTime)
     {
-        if (!isMoving)
+        if (deltaTime <= 0f)
+            return;
+
+        double decisionTime = movementTime;
+        movementTime += deltaTime;
+        if (!stepInProgress)
         {
-            destinationCell = ChooseNextCell();
+            destinationCell = Captive == null ? ChooseNextCell(decisionTime) : ChooseEscapeCell();
 
             if (destinationCell == currentCell)
+            {
+                stepProgress = 0f;
                 return;
+            }
 
             targetPosition = GetPosition(destinationCell);
-            isMoving = true;
+            stepInProgress = true;
         }
 
-        transform.position = Vector3.MoveTowards(
-            transform.position,
+        Vector3 previousPosition = transform.position;
+        stepProgress += currentCellsPerSecond * deltaTime;
+        transform.position = Vector3.Lerp(
+            GetPosition(currentCell),
             targetPosition,
-            currentCellsPerSecond * grid.cellSize * deltaTime
+            stepProgress / stepTravelFraction
         );
 
-        if (transform.position == targetPosition)
+        if (transform.position != previousPosition)
         {
-            transform.position = targetPosition;
+            lastWalkFrame = Time.frameCount;
+            lastDirection = destinationCell - currentCell;
+            Facing.forward = new Vector3(lastDirection.x, 0f, lastDirection.y);
+        }
+
+        if (stepProgress >= 1f || Mathf.Approximately(stepProgress, 1f))
+        {
             currentCell = destinationCell;
-            isMoving = false;
+            stepInProgress = false;
+            // Carry fractional time forward, while showing at most one tile per tick.
+            stepProgress = Mathf.Max(0f, stepProgress - 1f) % 1f;
         }
     }
 
-    // Chases a visible player or resumes the next unfinished patrol waypoint.
-    private Vector2Int ChooseNextCell()
+    private Vector2Int ChooseNextCell(double decisionTime)
     {
-        if (FindVisibleDirection(out Vector2Int direction))
-        {
-            Vector2Int next = currentCell + direction;
+        PlayerMovement visibleTarget;
+        if (decisionTime < canRetargetAt)
+            visibleTarget = IsVisible(chaseTarget) ? chaseTarget : null;
+        else
+            visibleTarget = FindNearestVisiblePlayer();
 
-            return grid.IsWalkable(next)
-                ? next
-                : currentCell;
+        // Out of sight, follow the last observed heading until the corridor ends.
+        Vector2Int direction = chaseDirection;
+        if (visibleTarget != null)
+        {
+            Vector3 offset = visibleTarget.Position - transform.position;
+            direction = Mathf.Abs(offset.x) > Mathf.Abs(offset.z)
+                ? new Vector2Int(System.Math.Sign(offset.x), 0)
+                : new Vector2Int(0, System.Math.Sign(offset.z));
+            if (direction == Vector2Int.zero)
+                return currentCell;
         }
 
+        Vector2Int next = currentCell + direction;
+        if (direction != Vector2Int.zero && grid.IsWalkable(next))
+        {
+            if (visibleTarget != null && (visibleTarget != chaseTarget || chaseDirection == Vector2Int.zero))
+            {
+                chaseTarget = visibleTarget;
+                canRetargetAt = decisionTime + TargetLockSeconds;
+            }
+            chaseDirection = direction;
+            return next;
+        }
+
+        chaseDirection = Vector2Int.zero;
         if (currentCell == patrol[patrolIndex])
         {
             patrolIndex = (patrolIndex + 1) % patrol.Count;
@@ -159,43 +307,39 @@ public class BossMovement : MonoBehaviour
     // Reports current visibility independently of the boss's previous decision.
     public bool CanSeeAnyPlayer()
     {
-        return FindVisibleDirection(out _);
+        foreach (PlayerMovement player in players)
+        {
+            if (IsVisible(player))
+                return true;
+        }
+        return false;
     }
 
-    // Finds the direction toward the nearest player in an unobstructed sight line.
-    private bool FindVisibleDirection(out Vector2Int direction)
+    private bool IsVisible(PlayerMovement player)
     {
-        direction = Vector2Int.zero;
+        return player != null && player.isActiveAndEnabled && !player.IsCaptured && HasLineOfSight(player.Position);
+    }
 
-        float nearest = float.PositiveInfinity;
-        bool found = false;
+    private PlayerMovement FindNearestVisiblePlayer()
+    {
+        PlayerMovement nearest = null;
+        float nearestDistance = float.PositiveInfinity;
 
         foreach (PlayerMovement player in players)
         {
-            if (player == null || !player.isActiveAndEnabled)
+            if (!IsVisible(player))
                 continue;
 
-            if (!HasLineOfSight(player.transform.position))
-                continue;
-
-            Vector3 difference =
-                player.transform.position - transform.position;
-
-            float distance =
-                Mathf.Abs(difference.x) + Mathf.Abs(difference.z);
-
-            if (distance >= nearest)
-                continue;
-
-            nearest = distance;
-            found = true;
-
-            direction = Mathf.Abs(difference.x) > Mathf.Abs(difference.z)
-                ? new Vector2Int(System.Math.Sign(difference.x), 0)
-                : new Vector2Int(0, System.Math.Sign(difference.z));
+            Vector3 offset = player.Position - transform.position;
+            float distance = Mathf.Abs(offset.x) + Mathf.Abs(offset.z);
+            if (distance < nearestDistance || (distance == nearestDistance && player == chaseTarget))
+            {
+                nearest = player;
+                nearestDistance = distance;
+            }
         }
 
-        return found;
+        return nearest;
     }
 
     // Checks horizontal or vertical alignment and treats blocked cells as walls.

@@ -13,7 +13,6 @@ public class GameController : MonoBehaviour
         Menu,
         Playing,
         RoundTransition,
-        Victory,
         Defeat
     }
 
@@ -21,8 +20,10 @@ public class GameController : MonoBehaviour
     [SerializeField] private BossMovement boss;
     [SerializeField] private PlayerMovement[] players;
 
-    [SerializeField, Range(1, MaxPlayers)]
-    private int minPlayersToStart = 1;
+    public const int MinimumPlayers = 2;
+    public const int CaptureLimit = 5;
+    [SerializeField] private RuntimeAnimatorController bossCarryController;
+    [SerializeField] private RuntimeAnimatorController flailingController;
 
     [Header("Round & Speed Progression")]
     [SerializeField, Min(1f)]
@@ -87,8 +88,12 @@ public class GameController : MonoBehaviour
     private Vector3[] previousPlayers;
     private string saveError = "";
 
-    private int Score =>
-        RoundRules.Score(totalElapsed, seenSeconds, runPenalty);
+    private int score;
+    private int captureCount;
+    private double freeSeconds;
+    private double capturedSeconds;
+    private double holdElapsed;
+    private double stunRemaining;
 
     private string CurrentRoundName =>
         currentRound == 1 ? "Round 1" : "Nightmare Round";
@@ -125,7 +130,7 @@ public class GameController : MonoBehaviour
             ui = gameObject.AddComponent<GameUI>();
         }
 
-        if (!ui.Build(this))
+        if (!ui.Build(this, players, boss))
         {
             enabled = false;
             return;
@@ -246,6 +251,14 @@ public class GameController : MonoBehaviour
             return false;
         }
 
+        int ready = Array.FindAll(slots, slot => slot.IsReady).Length;
+        if (ready < MinimumPlayers)
+        {
+            ui.SetStatus("Select at least two players to start.");
+            return false;
+        }
+
+        boss.Release();
         activePlayers.Clear();
         activeSlotIndices.Clear();
 
@@ -291,17 +304,6 @@ public class GameController : MonoBehaviour
 
             activePlayers.Add(players[i]);
             activeSlotIndices.Add(i);
-        }
-
-        if (activePlayers.Count < minPlayersToStart)
-        {
-            ShowError(
-                minPlayersToStart == 1
-                    ? "Select at least 1 player to start."
-                    : $"Select at least {minPlayersToStart} players to start."
-            );
-
-            return false;
         }
 
         if (!boss.Initialize(grid, activePlayers.ToArray(), seed, boss.BaseSpeed))
@@ -370,7 +372,8 @@ public class GameController : MonoBehaviour
         runPenalty = Math.Max(0, seenPenaltyPerSecond);
 
         totalElapsed = 0;
-        seenSeconds = 0;
+        seenSeconds = freeSeconds = capturedSeconds = holdElapsed = stunRemaining = 0;
+        score = captureCount = 0;
 
         BeginRoundConfig(1, Math.Max(0, round1SpeedUps));
 
@@ -409,81 +412,109 @@ public class GameController : MonoBehaviour
         if (state != GameState.Playing)
             return;
 
-        double dt = Math.Min(
-            Time.deltaTime,
-            currentRoundDuration - roundElapsed
-        );
-
+        double dt = currentRound == 1
+            ? Math.Min(Time.deltaTime, currentRoundDuration - roundElapsed)
+            : Time.deltaTime;
         if (dt <= 0)
             return;
 
-        bool wasSeen = boss.CanSeeAnyPlayer();
-        Vector3 previousBoss = boss.transform.position;
+        TickMatch(dt);
+        if (state != GameState.Playing)
+            return;
+        if (currentRound == 1 && roundElapsed + 1e-7 >= currentRoundDuration)
+        {
+            StartNightmareTransition();
+            return;
+        }
+        CheckSpeedEscalation();
+        UpdateHud();
+    }
 
+    private void TickMatch(double dt)
+    {
+        Vector3 previousBoss = boss.transform.position;
+        bool carrying = boss.Captive != null;
+        bool seen = !carrying && boss.CanSeeAnyPlayer();
         for (int i = 0; i < activePlayers.Count; i++)
         {
-            previousPlayers[i] = activePlayers[i].transform.position;
+            previousPlayers[i] = activePlayers[i].Position;
             activePlayers[i].Tick((float)dt);
         }
 
-        boss.Tick((float)dt);
-
-        double catchTime = FindCatch(previousBoss);
-        double fraction = catchTime < 0 ? 1.0 : catchTime;
-        double stepSeconds = dt * fraction;
-
-        roundElapsed = Math.Min(
-            currentRoundDuration,
-            roundElapsed + stepSeconds
-        );
-
-        totalElapsed += stepSeconds;
-
-        if (wasSeen)
+        double stunned = Math.Min(stunRemaining, dt);
+        stunRemaining -= stunned;
+        if (stunned >= dt)
         {
-            seenSeconds = Math.Min(
-                totalElapsed,
-                seenSeconds + stepSeconds
-            );
-        }
-
-        if (catchTime >= 0)
-        {
-            boss.transform.position = Vector3.Lerp(
-                previousBoss,
-                boss.transform.position,
-                (float)catchTime
-            );
-
-            for (int i = 0; i < activePlayers.Count; i++)
-            {
-                activePlayers[i].transform.position = Vector3.Lerp(
-                    previousPlayers[i],
-                    activePlayers[i].transform.position,
-                    (float)catchTime
-                );
-            }
-
-            EndRound(false);
+            AccountTime(dt, false, seen);
             return;
         }
 
-        if (roundElapsed >= currentRoundDuration)
-        {
-            if (currentRound == 1)
-            {
-                StartNightmareTransition();
-            }
-            else
-            {
-                EndRound(true);
-            }
+        boss.Tick((float)(dt - stunned));
+        // During a partial stun frame the boss only moves over the remaining interval.
+        double start = stunned / dt;
+        for (int i = 0; i < activePlayers.Count; i++)
+            previousPlayers[i] = Vector3.Lerp(previousPlayers[i], activePlayers[i].Position, (float)start);
+        double movingTime = dt - stunned;
+        AccountTime(stunned, false, seen);
 
+        double contact = FindContact(previousBoss, 0, out PlayerMovement touched);
+        if (touched == null)
+        {
+            AccountTime(movingTime, carrying, seen);
             return;
         }
 
-        CheckSpeedEscalation();
-        UpdateHud();
+        AccountTime(movingTime * contact, carrying, seen);
+        if (!carrying)
+        {
+            captureCount++;
+            holdElapsed = 0;
+            boss.PickUp(touched, bossCarryController, flailingController);
+            if (captureCount == CaptureLimit)
+            {
+                EndRound();
+                return;
+            }
+            int slot = activeSlotIndices[activePlayers.IndexOf(touched)] + 1;
+            ui.ShowAnnouncement($"P{slot} captured! Touch the boss to rescue.", GameUI.SpeedUpBannerColor);
+            // Another player can make contact later in the very same frame.
+            double rescue = FindContact(previousBoss, contact, out touched);
+            if (touched == null)
+            {
+                AccountTime(movingTime * (1 - contact), true, false);
+                return;
+            }
+            AccountTime(movingTime * (rescue - contact), true, false);
+            contact = rescue;
+        }
+
+        boss.Release();
+        stunRemaining = 2.0;
+        ui.ShowAnnouncement("Rescued! Boss stunned", GameUI.RoundCompleteBannerColor, 2f);
+        AccountTime(movingTime * (1 - contact), false, false);
+    }
+
+    private void AccountTime(double seconds, bool carrying, bool seen)
+    {
+        roundElapsed += seconds;
+        totalElapsed += seconds;
+        if (carrying)
+        {
+            int before = RoundRules.WholeSeconds(holdElapsed);
+            holdElapsed += seconds;
+            capturedSeconds += seconds;
+            score = Math.Max(0, score - 3 * (RoundRules.WholeSeconds(holdElapsed) - before));
+            return;
+        }
+
+        int earnedBefore = RoundRules.WholeSeconds(freeSeconds);
+        int seenBefore = RoundRules.WholeSeconds(seenSeconds);
+        freeSeconds += seconds;
+        if (seen)
+            seenSeconds += seconds;
+        long change = 10L * (RoundRules.WholeSeconds(freeSeconds) - earnedBefore)
+            - (long)runPenalty * (RoundRules.WholeSeconds(seenSeconds) - seenBefore);
+        score = (int)Math.Clamp(score + change, 0L, int.MaxValue);
     }
 
     // Increases the boss's speed by speedIncrement every 14 seconds and shows the top banner.
@@ -530,7 +561,10 @@ public class GameController : MonoBehaviour
         if (!nightmarePrepared && transitionTimer >= roundCompletePause)
         {
             nightmarePrepared = true;
-            PrepareNightmareActors();
+            if (boss.Captive == null && stunRemaining <= 0)
+                PrepareNightmareActors();
+            else
+                boss.SetSpeed(boss.CurrentSpeed + runNightmareStartBonus);
             BeginRoundConfig(2, Math.Max(0, nightmareSpeedUps));
 
             ui.ShowAnnouncement(
@@ -678,19 +712,23 @@ public class GameController : MonoBehaviour
     }
 
     // Checks whether an active player touched or crossed the boss during this frame.
-    private double FindCatch(Vector3 previousBoss)
+    private double FindContact(Vector3 previousBoss, double start, out PlayerMovement touched)
     {
+        touched = null;
         double earliest = -1;
         double radius = catchDistanceInCells * grid.cellSize;
 
         for (int i = 0; i < activePlayers.Count; i++)
         {
-            Vector3 before =
-                previousPlayers[i] - previousBoss;
+            if (activePlayers[i].IsCaptured)
+                continue;
+
+            Vector3 before = previousPlayers[i] - previousBoss;
 
             Vector3 after =
-                activePlayers[i].transform.position - boss.transform.position;
+                activePlayers[i].Position - boss.transform.position;
 
+            before = Vector3.Lerp(before, after, (float)start);
             double time = RoundRules.CatchFraction(
                 before.x,
                 before.z,
@@ -702,23 +740,21 @@ public class GameController : MonoBehaviour
             if (time >= 0 && (earliest < 0 || time < earliest))
             {
                 earliest = time;
+                touched = activePlayers[i];
             }
         }
 
-        return earliest;
+        return touched == null ? -1 : start + (1 - start) * earliest;
     }
 
     // Updates the high-score record, saves the completed match, and shows its result.
-    private void EndRound(bool won)
+    private void EndRound()
     {
         if (state != GameState.Playing)
             return;
 
-        state = won
-            ? GameState.Victory
-            : GameState.Defeat;
-
-        int finalScore = Score;
+        state = GameState.Defeat;
+        int finalScore = score;
 
         if (finalScore >= saves.Data.highScore)
         {
@@ -734,11 +770,10 @@ public class GameController : MonoBehaviour
         bool saved = saves.Save(out saveError);
 
         ui.ShowResult(
-            won,
             finalScore,
             saves.Data.highScore,
             totalElapsed,
-            RoundRules.WholeSeconds(seenSeconds)
+            RoundRules.WholeSeconds(capturedSeconds)
         );
 
         if (!saved)
@@ -753,6 +788,7 @@ public class GameController : MonoBehaviour
         if (state == GameState.Playing || state == GameState.RoundTransition)
             return;
 
+        boss?.Release();
         state = GameState.Menu;
 
         for (int i = 0; i < MaxPlayers; i++)
@@ -770,7 +806,7 @@ public class GameController : MonoBehaviour
 
         ui.ShowMenu(
             saves.Data.highScore,
-            "Choose controls for each player, then hide from the boss!",
+            "Choose controls for at least two players. Touch the carrying boss to rescue. Five captures end the game.",
             slots
         );
 
@@ -780,15 +816,15 @@ public class GameController : MonoBehaviour
         }
     }
 
-    // Refreshes the round name, remaining time, boss speed, score, and visibility display.
+    // Round 1 counts down to Nightmare, which continues until the fifth capture.
     private void UpdateHud()
     {
         ui.UpdateHud(
             CurrentRoundName,
-            Math.Max(0, currentRoundDuration - roundElapsed),
-            boss.CurrentSpeed,
-            Score,
-            boss.CanSeeAnyPlayer()
+            currentRound == 1 ? Math.Max(0, currentRoundDuration - roundElapsed) : roundElapsed,
+            currentRound == 1,
+            score,
+            captureCount
         );
     }
 

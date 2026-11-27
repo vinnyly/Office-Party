@@ -49,6 +49,9 @@ public class GameUI : MonoBehaviour
     private GameObject canvasObject;
     private GameObject overlay;
     private GameObject hud;
+    private RectTransform nameplateLayer;
+    private readonly List<(Behaviour actor, Renderer model, RectTransform badge)> nameplates =
+        new List<(Behaviour, Renderer, RectTransform)>(GameController.MaxPlayers + 1);
     private GameObject announcementBanner;
     private Image announcementBg;
     private TMP_Text announcementText;
@@ -76,7 +79,7 @@ public class GameUI : MonoBehaviour
     private bool fontSupportsArrows;
 
     // Creates the overlay, player setup cards, HUD, and top announcement banner once.
-    public bool Build(GameController controller)
+    public bool Build(GameController controller, PlayerMovement[] players = null, BossMovement boss = null)
     {
         if (canvasObject != null)
             return true;
@@ -119,14 +122,24 @@ public class GameUI : MonoBehaviour
         scaler.referenceResolution = new Vector2(1280, 720);
         scaler.matchWidthOrHeight = 0.5f;
 
+        nameplateLayer = CreateRect("Character Labels", canvasObject.transform, Vector2.zero, Vector2.zero);
+        nameplateLayer.anchorMin = Vector2.zero;
+        nameplateLayer.anchorMax = Vector2.one;
+        nameplateLayer.gameObject.SetActive(false);
+        for (int i = 0; players != null && i < Mathf.Min(players.Length, PlayerColors.Length); i++)
+        {
+            AddNameplate(players[i], $"P{i + 1}", PlayerColors[i], OptionSelectedFg, 34f);
+        }
+        AddNameplate(boss, "BOSS", Color.black, Color.white, 54f);
+
         RectTransform hudRect = CreateRect(
             "HUD",
             canvasObject.transform,
-            new Vector2(0, -40),
-            new Vector2(1080, 56)
+            new Vector2(16, -16),
+            new Vector2(204, 122)
         );
 
-        hudRect.anchorMin = hudRect.anchorMax = new Vector2(0.5f, 1f);
+        hudRect.anchorMin = hudRect.anchorMax = hudRect.pivot = new Vector2(0f, 1f);
         hud = hudRect.gameObject;
 
         Image hudBackground = hud.AddComponent<Image>();
@@ -137,9 +150,10 @@ public class GameUI : MonoBehaviour
             "HUD Text",
             hudRect,
             Vector2.zero,
-            new Vector2(1040, 52),
+            new Vector2(180, 110),
             21
         );
+        hudText.alignment = TextAlignmentOptions.MidlineLeft;
 
         RectTransform bannerRect = CreateRect(
             "Announcement Banner",
@@ -224,6 +238,75 @@ public class GameUI : MonoBehaviour
         status.overflowMode = TextOverflowModes.Ellipsis;
 
         return true;
+    }
+
+    private void AddNameplate(Behaviour actor, string caption, Color fill, Color ink, float width)
+    {
+        if (actor == null)
+            return;
+
+        Vector2 size = new Vector2(width, 20f);
+        RectTransform badge = CreateRect(caption + " Badge", nameplateLayer, Vector2.zero, size);
+        badge.pivot = new Vector2(0.5f, 1f);
+        Image background = badge.gameObject.AddComponent<Image>();
+        background.sprite = roundedSquareSprite;
+        background.type = Image.Type.Sliced;
+        background.color = fill;
+        background.raycastTarget = false;
+
+        TMP_Text label = CreateText("Name", badge, Vector2.zero, size, 14f);
+        label.text = caption;
+        label.fontStyle = FontStyles.Bold;
+        label.color = ink;
+
+        Renderer model = actor.GetComponentInChildren<SkinnedMeshRenderer>(true);
+        if (model == null)
+            model = actor.GetComponent<Renderer>();
+        nameplates.Add((actor, model, badge));
+    }
+
+    private void LateUpdate()
+    {
+        if (nameplateLayer == null || !nameplateLayer.gameObject.activeInHierarchy)
+            return;
+
+        Camera view = Camera.main;
+        foreach (var (actor, model, badge) in nameplates)
+        {
+            bool visible = view != null && actor != null && actor.isActiveAndEnabled;
+            if (visible && model != null)
+                visible = model.enabled && model.gameObject.activeInHierarchy;
+
+            if (visible)
+            {
+                Bounds bounds = model != null ? model.bounds : new Bounds(actor.transform.position, Vector3.zero);
+                Vector3 point = GetBottomScreenPoint(view, bounds);
+                visible = point.z >= view.nearClipPlane && point.z <= view.farClipPlane && view.pixelRect.Contains(point);
+                if (visible && RectTransformUtility.ScreenPointToLocalPointInRectangle(nameplateLayer, point, null, out Vector2 local))
+                    badge.anchoredPosition = local + Vector2.down * 3f;
+            }
+
+            if (badge.gameObject.activeSelf != visible)
+                badge.gameObject.SetActive(visible);
+        }
+    }
+
+    // Project the lower edge of the model even when viewed from a steep camera angle.
+    private static Vector3 GetBottomScreenPoint(Camera view, Bounds bounds)
+    {
+        Vector3 point = view.WorldToScreenPoint(bounds.center);
+        Vector3 min = bounds.min;
+        Vector3 max = bounds.max;
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 corner = new Vector3((i & 1) == 0 ? min.x : max.x,
+                                         (i & 2) == 0 ? min.y : max.y,
+                                         (i & 4) == 0 ? min.z : max.z);
+            Vector3 projected = view.WorldToScreenPoint(corner);
+            if (projected.z >= view.nearClipPlane)
+                point.y = Mathf.Min(point.y, projected.y);
+        }
+        return point;
     }
 
     private void Update()
@@ -452,6 +535,7 @@ public class GameUI : MonoBehaviour
         if (slots == null)
             return;
 
+        playButton.interactable = System.Array.FindAll(slots, slot => slot.IsReady).Length >= GameController.MinimumPlayers;
         int count = Mathf.Min(slotViews.Length, slots.Length);
 
         for (int i = 0; i < count; i++)
@@ -539,25 +623,25 @@ public class GameUI : MonoBehaviour
     {
         overlay.SetActive(false);
         hud.SetActive(true);
+        nameplateLayer.gameObject.SetActive(true);
 
         EventSystem.current.SetSelectedGameObject(null);
     }
 
     // Displays the round result while leaving the frozen scene visible behind it.
     public void ShowResult(
-        bool won,
         int score,
         int highScore,
         double elapsed,
-        int seen)
+        int captured)
     {
         ApplyResultLayout();
 
         ShowOverlay(
-            won ? "You win!" : "You lose!",
+            "Five captures!",
             $"Score: {score}",
             $"High score: {highScore}\n" +
-            $"Survived: {elapsed:0.00}s | Seen: {seen}s",
+            $"Survived: {elapsed:0.00}s | Carried: {captured}s",
             "Play Again"
         );
 
@@ -604,6 +688,7 @@ public class GameUI : MonoBehaviour
 
         overlay.SetActive(true);
         hud.SetActive(false);
+        nameplateLayer.gameObject.SetActive(false);
 
         title.text = heading;
         scoreText.text = score;
@@ -624,14 +709,13 @@ public class GameUI : MonoBehaviour
 
     public void UpdateHud(
         string roundName,
-        double remaining,
-        float bossSpeed,
+        double seconds,
+        bool countdown,
         int score,
-        bool seen)
+        int captures)
     {
-        hudText.text =
-            $"{roundName}     Time: {remaining:0.0}s     Speed: {bossSpeed:0.#}     Score: {score}     " +
-            (seen ? "SEEN" : "HIDDEN");
+        string clock = countdown ? "Time left" : "Elapsed";
+        hudText.text = $"{roundName}\n{clock}: {seconds:0.0}s\nScore: {score}\nCaptures: {captures}/{GameController.CaptureLimit}";
     }
 
     private static bool CheckFontSupportsArrows(TMP_FontAsset font)
