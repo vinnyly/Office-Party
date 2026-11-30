@@ -53,6 +53,12 @@ public class BinScoreZone : MonoBehaviour
         ScoreMultiplier = 1;
         GameEnded = false;
 
+        // On a Play-Again reload the mode is already known — apply immediately.
+        // On a fresh start the mode isn't chosen yet; IntroController will call
+        // ApplyGameMode() once the player picks Single / Co-op.
+        if (GameModeManager.SelectedMode != GameModeManager.Mode.NotSelected)
+            ApplyGameMode();
+
         if (statusText != null)
             statusText.text = "";
 
@@ -69,6 +75,19 @@ public class BinScoreZone : MonoBehaviour
             playAgainButton.onClick.AddListener(PlayAgain);
         }
 
+        RefreshAllUI();
+    }
+
+    /// <summary>
+    /// Called by IntroController once the player has picked Single or Co-op.
+    /// Applies the correct win/lose thresholds and refreshes all score UI.
+    /// </summary>
+    public void ApplyGameMode()
+    {
+        winScore               = GameModeManager.WinScore;
+        loseScore              = GameModeManager.LoseScore;
+        pointsPerBasket        = GameModeManager.PointsPerBasket;
+        penaltyPerSpottedPaper = GameModeManager.PenaltyPerMiss;
         RefreshAllUI();
     }
 

@@ -3982,6 +3982,27 @@ MonoBehaviour:
   continueButton: {fileID: 1414243459}
   playerThrower: {fileID: 1305726692}
   pauseTimeDuringIntro: 1
+  useStoryModeIntro: 1
+  storyLines:
+  - Good morning! Your shift just started... and nobody here actually wants to work
+    today.
+  - Your goal is to reach <color=#F5A61F><b>30 points</b></color> by tossing crumpled
+    paper into the trash bin (<color=#F5A61F><b>+5 pts</b></color> each, <color=#F5A61F><b>-3
+    pts</b></color> if the Boss spots a miss).
+  - Move with <color=#F5A61F><b>WASD</b></color>, press <color=#F5A61F><b>P</b></color>
+    to grab paper, aim with the dotted guide (<color=#F5A61F><b>Tab / Right-Click</b></color>
+    for assist), and press <color=#F5A61F><b>Space</b></color> to throw.
+  - 'Watch out for the Boss! He escalates through <color=#F5A61F><b>3 phases</b></color>
+    before <color=#F5A61F><b>Enraging</b></color>, and attacks in <color=#F5A61F><b>4
+    ways</b></color>: Stapler Toss, Surprise Audits, Angry Rush, and Yell Shockwave.'
+  - Dodge red telegraphs for <color=#F5A61F><b>+2 pts</b></color>, stand still on
+    orange Audits, and score <color=#F5A61F><b>2x bin points</b></color> while the
+    Boss is winded. Good luck!
+  charactersPerSecond: 45
+  typingSoundStyle: 0
+  minTickInterval: 0.05
+  customTypingClip: {fileID: 0}
+  typingVolume: 0.4
 --- !u!114 &347904494
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -11489,8 +11510,50 @@ MonoBehaviour:
   visionRange: 6
   visionAngle: 60
   playerThrowers: []
+  allowScoreTransitions: 1
+  phase2Time: 35
+  phase3Time: 70
+  phase2Score: 10
+  phase3Score: 20
+  enrageTime: 110
+  enableHardTimeout: 1
+  hardTimeoutTime: 150
+  phase1Speed: 2.5
+  phase2Speed: 3.2
+  phase3Speed: 4
+  enragedSpeed: 4.9
+  unlockAllAttacksInPhase1: 0
+  initialGraceDelay: 7
+  globalCooldownPhase1: 4.5
+  globalCooldownPhase2: 3.5
+  globalCooldownPhase3: 2.5
+  globalCooldownEnraged: 1.4
+  staplerCooldown: 8
+  auditCooldown: 14
+  rushCooldown: 11
+  shockwaveCooldown: 13
   staplerPrefab: {fileID: 3157376685515044691, guid: 9334802947a112d489eb0ad702ab585a, type: 3}
   staplerScale: 2
+  staplerTelegraphTime: 1.5
+  staplerSpeed: 10
+  staplerPenalty: 1
+  auditTelegraphTime: 1.6
+  auditDuration: 2
+  auditRange: 11
+  auditAngle: 60
+  auditPenalty: 2
+  rushTelegraphTime: 1.6
+  rushDuration: 0.75
+  rushDistance: 9
+  rushWidth: 2
+  rushPenalty: 2
+  shockwaveTelegraphTime: 1.7
+  shockwaveRadius: 6
+  shockwavePenalty: 2
+  rushMissRecoveryTime: 3.5
+  shockwaveRecoveryTime: 3
+  recoveryScoreMultiplier: 2
+  cleanDodgeBonus: 2
 --- !u!195 &1094305782
 NavMeshAgent:
   m_ObjectHideFlags: 0
@@ -12797,15 +12860,15 @@ PrefabInstance:
       objectReference: {fileID: 9100000, guid: 4d78060d334624e9da73cdbeb266fcf6, type: 2}
     - target: {fileID: 7242622913419691204, guid: 73d73623de411414caefcac79f44c65a, type: 3}
       propertyPath: m_LocalScale.x
-      value: 0.9
+      value: 0.8
       objectReference: {fileID: 0}
     - target: {fileID: 7242622913419691204, guid: 73d73623de411414caefcac79f44c65a, type: 3}
       propertyPath: m_LocalScale.y
-      value: 0.9
+      value: 0.8
       objectReference: {fileID: 0}
     - target: {fileID: 7242622913419691204, guid: 73d73623de411414caefcac79f44c65a, type: 3}
       propertyPath: m_LocalScale.z
-      value: 0.9
+      value: 0.8
       objectReference: {fileID: 0}
     - target: {fileID: 7242622913419691204, guid: 73d73623de411414caefcac79f44c65a, type: 3}
       propertyPath: m_LocalPosition.x
@@ -13604,6 +13667,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 847f2a1c91ffa44cd8fbe50d785fc4da, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerThrower
+  playerIndex: 0
+  controlMode: 0
+  gamepadIndex: 0
+  gamepadLookSensitivity: 135
+  gamepadDeadzone: 0.14
   walkSpeed: 3.5
   mouseSensitivity: 3
   gravity: -9.81
@@ -14258,6 +14326,7 @@ MonoBehaviour:
   loseMessage: You Lose! Want to play again?
   playAgainButton: {fileID: 368777142}
   pauseTimeOnLose: 1
+  usePolishedEndCard: 1
 --- !u!1 &1344227834
 GameObject:
   m_ObjectHideFlags: 0
@@ -14742,6 +14811,7 @@ GameObject:
   - component: {fileID: 1377903600}
   - component: {fileID: 1377903599}
   - component: {fileID: 1377903598}
+  - component: {fileID: 1377903602}
   m_Layer: 5
   m_Name: Canvas
   m_TagString: Untagged
@@ -14834,6 +14904,22 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0, y: 0}
+--- !u!114 &1377903602
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1377903597}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3391266b5fcef4168884aa595276962f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SplitScreenManager
+  enableSplitScreen: 1
+  p2GamepadIndex: 0
+  p2SpawnOffset: {x: 1.5, y: 0, z: 0}
+  p2CharacterPrefab: {fileID: 8712839804944818009, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
 --- !u!1001 &1378509173
 PrefabInstance:
   m_ObjectHideFlags: 0

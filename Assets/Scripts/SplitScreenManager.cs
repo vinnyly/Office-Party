@@ -16,6 +16,11 @@ public class SplitScreenManager : MonoBehaviour
     public int p2GamepadIndex = 0;
     public Vector3 p2SpawnOffset = new Vector3(1.5f, 0f, 0f);
 
+    [Header("P2 Appearance")]
+    [Tooltip("Assign the Receptionist (or any other character) prefab here to use as P2's visual mesh. " +
+             "The prefab's mesh/renderers are parented onto the P2 controller object. Leave empty to use the default tinted-clone look.")]
+    public GameObject p2CharacterPrefab;
+
     private bool setupDone;
     private GameObject dividerLine;
     private GameObject p1Badge;
@@ -26,6 +31,10 @@ public class SplitScreenManager : MonoBehaviour
 
     public static SplitScreenManager EnsureInitialized()
     {
+        // In single-player mode the split-screen is never needed.
+        if (GameModeManager.SelectedMode == GameModeManager.Mode.SinglePlayer)
+            return null;
+
         SplitScreenManager existing = FindFirstObjectByType<SplitScreenManager>();
         if (existing == null)
         {
@@ -38,12 +47,15 @@ public class SplitScreenManager : MonoBehaviour
 
     private void Awake()
     {
-        InitializeSplitScreen();
+        // Only auto-init when multiplayer has already been selected (e.g. Play Again reload).
+        if (GameModeManager.IsMultiplayer)
+            InitializeSplitScreen();
     }
 
     public void InitializeSplitScreen()
     {
         if (setupDone || !enableSplitScreen) return;
+        if (!GameModeManager.IsMultiplayer) return;   // single-player: skip entirely
 
         PlayerThrower[] existingPlayers = FindObjectsByType<PlayerThrower>(FindObjectsSortMode.None);
         if (existingPlayers == null || existingPlayers.Length == 0) return;
@@ -107,14 +119,68 @@ public class SplitScreenManager : MonoBehaviour
             cc.enabled = true;
         }
 
-        // Subtle cool tint on P2 renderers so players can distinguish each other in-world
-        Renderer[] renderers = p2Obj.GetComponentsInChildren<Renderer>(true);
-        for (int i = 0; i < renderers.Length; i++)
+        if (p2CharacterPrefab != null)
         {
-            if (renderers[i].material != null && renderers[i].material.HasProperty("_BaseColor"))
+            // ── Receptionist (or custom) visual swap ──────────────────────────
+            // 1. Remove all Renderer children from the clone so the original mesh
+            //    doesn't show through the new character skin.
+            Renderer[] oldRenderers = p2Obj.GetComponentsInChildren<Renderer>(true);
+            foreach (Renderer r in oldRenderers)
             {
-                Color c = renderers[i].material.GetColor("_BaseColor");
-                renderers[i].material.SetColor("_BaseColor", Color.Lerp(c, new Color(0.55f, 0.85f, 1f, 1f), 0.25f));
+                // Don't destroy the Camera child – only mesh/skinned-mesh renderers
+                if (r is MeshRenderer || r is SkinnedMeshRenderer)
+                    Object.Destroy(r.gameObject);
+            }
+
+            // 2. Instantiate the character prefab and parent it to P2's root.
+            //    Preserve the prefab's own scale (set in the Inspector, e.g. 0.8).
+            GameObject visualRoot = Instantiate(p2CharacterPrefab, p2Obj.transform);
+            visualRoot.name = "P2_Visual";
+            visualRoot.transform.localPosition = Vector3.zero;
+            visualRoot.transform.localRotation = Quaternion.identity;
+            visualRoot.transform.localScale    = p2CharacterPrefab.transform.localScale; // keep prefab scale
+
+            // 3. Remove any physics/nav components that may live on the visual prefab
+            //    (the controller already lives on p2Obj).
+            foreach (Collider col in visualRoot.GetComponentsInChildren<Collider>(true))
+                Object.Destroy(col);
+            foreach (Rigidbody rb in visualRoot.GetComponentsInChildren<Rigidbody>(true))
+                Object.Destroy(rb);
+
+            // 4. Wire up the Animator on PlayerThrower, re-using P1's controller
+            //    and avatar so the same walking/throwing animations play on P2.
+            PlayerThrower pt = p2Obj.GetComponent<PlayerThrower>();
+            if (pt != null)
+            {
+                Animator newAnim = visualRoot.GetComponentInChildren<Animator>(true);
+                if (newAnim != null)
+                {
+                    // Grab P1's animator for its controller + avatar
+                    Animator p1Anim = player1 != null
+                        ? player1.GetComponentInChildren<Animator>(true)
+                        : null;
+
+                    if (p1Anim != null)
+                    {
+                        newAnim.runtimeAnimatorController = p1Anim.runtimeAnimatorController;
+                        newAnim.avatar                    = p1Anim.avatar;
+                    }
+
+                    pt.animator = newAnim;
+                }
+            }
+        }
+        else
+        {
+            // Fallback: subtle cool tint so players can tell each other apart
+            Renderer[] renderers = p2Obj.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i].material != null && renderers[i].material.HasProperty("_BaseColor"))
+                {
+                    Color c = renderers[i].material.GetColor("_BaseColor");
+                    renderers[i].material.SetColor("_BaseColor", Color.Lerp(c, new Color(0.55f, 0.85f, 1f, 1f), 0.25f));
+                }
             }
         }
 

@@ -61,6 +61,10 @@ public class IntroController : MonoBehaviour
     private bool isTyping;
     private bool introActive;
 
+    // ── Mode-Select UI ──────────────────────────────────────────────────────
+    private bool modeSelected;          // true once player has picked a mode
+    private GameObject modeSelectPanel; // the mode-select overlay
+
     private void Awake()
     {
         if (introPanel == null)
@@ -80,10 +84,11 @@ public class IntroController : MonoBehaviour
 
     private void Start()
     {
-        SplitScreenManager.EnsureInitialized();
-
         if (BinScoreZone.SkipIntroOnReload)
         {
+            // On Play Again we already know the mode — skip straight to game
+            SplitScreenManager.EnsureInitialized();
+
             if (introPanel != null)
                 introPanel.SetActive(false);
 
@@ -93,9 +98,12 @@ public class IntroController : MonoBehaviour
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
             introActive = false;
+            modeSelected = true;
             return;
         }
-        ShowIntro();
+
+        // Show mode-select FIRST; story intro follows after the player picks.
+        ShowModeSelect();
     }
 
     private void Update()
@@ -126,6 +134,214 @@ public class IntroController : MonoBehaviour
         if (advancePressed)
             OnAdvancePressed();
     }
+
+    // ── Mode-Select ─────────────────────────────────────────────────────────
+
+    private void ShowModeSelect()
+    {
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible   = true;
+        SetAllPlayersEnabled(false);
+
+        if (pauseTimeDuringIntro)
+            Time.timeScale = 0f;
+
+        BuildModeSelectUI();
+
+        if (modeSelectPanel != null)
+            modeSelectPanel.SetActive(true);
+    }
+
+    private void OnModeChosen(GameModeManager.Mode mode)
+    {
+        GameModeManager.SetMode(mode);
+        modeSelected = true;
+
+        if (modeSelectPanel != null)
+            modeSelectPanel.SetActive(false);
+
+        // Initialise split-screen now that we know the mode
+        if (mode == GameModeManager.Mode.MultiPlayer)
+            SplitScreenManager.EnsureInitialized();
+
+        // Apply win/lose thresholds to BinScoreZone NOW (Awake ran before mode was set)
+        BinScoreZone zone = FindFirstObjectByType<BinScoreZone>();
+        if (zone != null)
+            zone.ApplyGameMode();
+
+        // Update the story line that describes the win condition before showing it
+        if (storyLines != null && storyLines.Length > 1)
+        {
+            int win  = GameModeManager.WinScore;
+            int lose = Mathf.Abs(GameModeManager.LoseScore);
+            storyLines[1] = mode == GameModeManager.Mode.MultiPlayer
+                ? $"Your goal is to reach <color=#F5A61F><b>{win} points</b></color> together — toss paper into the bin (<color=#F5A61F><b>+5 pts</b></color> each, <color=#F5A61F><b>-3 pts</b></color> if the Boss spots a miss). Lose at <color=#F5A61F><b>-{lose} pts</b></color>."
+                : $"Your goal is to reach <color=#F5A61F><b>{win} points</b></color> by tossing crumpled paper into the trash bin (<color=#F5A61F><b>+5 pts</b></color> each, <color=#F5A61F><b>-3 pts</b></color> if the Boss spots a miss).";
+        }
+
+        ShowIntro();
+    }
+
+    private void BuildModeSelectUI()
+    {
+        if (modeSelectPanel != null) return; // already built
+
+        // Find the canvas to parent into
+        Canvas canvas = FindFirstObjectByType<Canvas>();
+        if (canvas == null) return;
+
+        // Gather font from existing UI
+        TMP_FontAsset sharedFont = null;
+        TMP_Text existingTmp = FindFirstObjectByType<TMP_Text>();
+        if (existingTmp != null) sharedFont = existingTmp.font;
+
+        // Semi-transparent full-screen backdrop
+        modeSelectPanel = new GameObject("ModeSelectPanel");
+        modeSelectPanel.transform.SetParent(canvas.transform, false);
+        modeSelectPanel.transform.SetAsLastSibling();
+
+        RectTransform rootRect = modeSelectPanel.AddComponent<RectTransform>();
+        rootRect.anchorMin = Vector2.zero;
+        rootRect.anchorMax = Vector2.one;
+        rootRect.offsetMin = Vector2.zero;
+        rootRect.offsetMax = Vector2.zero;
+        modeSelectPanel.AddComponent<Image>().color = new Color(0.02f, 0.03f, 0.06f, 0.80f);
+
+        // Centred card
+        GameObject card = new GameObject("ModeCard");
+        card.transform.SetParent(modeSelectPanel.transform, false);
+        RectTransform cardRect = card.AddComponent<RectTransform>();
+        cardRect.anchorMin = new Vector2(0.25f, 0.22f);
+        cardRect.anchorMax = new Vector2(0.75f, 0.78f);
+        cardRect.offsetMin = Vector2.zero;
+        cardRect.offsetMax = Vector2.zero;
+
+        Color BgDark    = new Color(0.07f, 0.09f, 0.13f, 0.98f);
+        Color AccentGold = new Color(0.96f, 0.65f, 0.12f, 1f);
+        Color TextLight  = new Color(0.94f, 0.96f, 0.98f, 1f);
+
+        card.AddComponent<Image>().color = BgDark;
+        AddModeBorder(card.transform, AccentGold, 2f);
+
+        // Gold top bar
+        GameObject bar = new GameObject("TopBar");
+        bar.transform.SetParent(card.transform, false);
+        RectTransform barRect = bar.AddComponent<RectTransform>();
+        barRect.anchorMin = new Vector2(0f, 1f);
+        barRect.anchorMax = new Vector2(1f, 1f);
+        barRect.pivot     = new Vector2(0.5f, 1f);
+        barRect.anchoredPosition = Vector2.zero;
+        barRect.sizeDelta = new Vector2(0f, 7f);
+        bar.AddComponent<Image>().color = AccentGold;
+
+        // Headline
+        CreateModeText(card.transform, "ModeTitle", "OFFICE PARTY",
+            sharedFont, new Vector2(0.05f, 0.78f), new Vector2(0.95f, 0.95f),
+            38f, FontStyles.Bold, TextAlignmentOptions.Center, Color.white);
+
+        CreateModeText(card.transform, "ModeSubtitle", "Select a mode to begin your shift",
+            sharedFont, new Vector2(0.05f, 0.63f), new Vector2(0.95f, 0.78f),
+            22f, FontStyles.Normal, TextAlignmentOptions.Center, TextLight);
+
+        // Single-Player button
+        CreateModeButton(card.transform, "BtnSingle",
+            new Vector2(0.08f, 0.33f), new Vector2(0.47f, 0.58f),
+            "SINGLE PLAYER\n<size=70%>30 pts to win  •  -20 to lose</size>",
+            sharedFont, AccentGold, BgDark,
+            () => OnModeChosen(GameModeManager.Mode.SinglePlayer));
+
+        // Multiplayer button
+        CreateModeButton(card.transform, "BtnMulti",
+            new Vector2(0.53f, 0.33f), new Vector2(0.92f, 0.58f),
+            "2-PLAYER CO-OP\n<size=70%>60 pts to win  •  -40 to lose</size>",
+            sharedFont, AccentGold, BgDark,
+            () => OnModeChosen(GameModeManager.Mode.MultiPlayer));
+
+        // Control legend
+        CreateModeText(card.transform, "ModeLegend",
+            "P1: WASD + Mouse  •  P2: Gamepad (Co-Op only)",
+            sharedFont, new Vector2(0.05f, 0.12f), new Vector2(0.95f, 0.26f),
+            16f, FontStyles.Italic, TextAlignmentOptions.Center,
+            new Color(0.70f, 0.74f, 0.80f, 0.9f));
+    }
+
+    private void CreateModeButton(Transform parent, string objName,
+        Vector2 anchorMin, Vector2 anchorMax,
+        string label, TMP_FontAsset font,
+        Color bgColor, Color textColor,
+        UnityEngine.Events.UnityAction onClick)
+    {
+        GameObject go = new GameObject(objName);
+        go.transform.SetParent(parent, false);
+        RectTransform rt = go.AddComponent<RectTransform>();
+        rt.anchorMin = anchorMin;
+        rt.anchorMax = anchorMax;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+
+        Image img = go.AddComponent<Image>();
+        img.color = bgColor;
+
+        Button btn = go.AddComponent<Button>();
+        ColorBlock cb = btn.colors;
+        cb.normalColor      = bgColor;
+        cb.highlightedColor = new Color(bgColor.r + 0.08f, bgColor.g + 0.08f, bgColor.b + 0.08f, 1f);
+        cb.pressedColor     = new Color(0.80f, 0.50f, 0.06f, 1f);
+        cb.selectedColor    = cb.highlightedColor;
+        btn.colors = cb;
+        btn.onClick.AddListener(onClick);
+
+        AddModeBorder(go.transform, new Color(0.96f, 0.65f, 0.12f, 1f), 2f);
+
+        CreateModeText(go.transform, "Label", label, font,
+            new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.92f),
+            20f, FontStyles.Bold, TextAlignmentOptions.Center, textColor);
+    }
+
+    private TMP_Text CreateModeText(Transform parent, string name, string content,
+        TMP_FontAsset font, Vector2 anchorMin, Vector2 anchorMax,
+        float fontSize, FontStyles style, TextAlignmentOptions alignment, Color color)
+    {
+        GameObject go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        RectTransform rt = go.AddComponent<RectTransform>();
+        rt.anchorMin = anchorMin;
+        rt.anchorMax = anchorMax;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+
+        TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+        if (font != null) tmp.font = font;
+        tmp.text             = content;
+        tmp.fontSize         = fontSize;
+        tmp.fontStyle        = style;
+        tmp.alignment        = alignment;
+        tmp.color            = color;
+        tmp.textWrappingMode = TextWrappingModes.Normal;
+        tmp.enableWordWrapping = true;
+        return tmp;
+    }
+
+    private void AddModeBorder(Transform parent, Color color, float thickness)
+    {
+        CreateModeBorderEdge(parent, "BTop",   new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -thickness), Vector2.zero, color);
+        CreateModeBorderEdge(parent, "BBot",   Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, thickness), color);
+        CreateModeBorderEdge(parent, "BLeft",  Vector2.zero, new Vector2(0f, 1f), Vector2.zero, new Vector2(thickness, 0f), color);
+        CreateModeBorderEdge(parent, "BRight", new Vector2(1f, 0f), Vector2.one, new Vector2(-thickness, 0f), Vector2.zero, color);
+    }
+
+    private void CreateModeBorderEdge(Transform parent, string name,
+        Vector2 minA, Vector2 maxA, Vector2 offMin, Vector2 offMax, Color color)
+    {
+        GameObject e = new GameObject(name);
+        e.transform.SetParent(parent, false);
+        RectTransform rt = e.AddComponent<RectTransform>();
+        rt.anchorMin = minA; rt.anchorMax = maxA;
+        rt.offsetMin = offMin; rt.offsetMax = offMax;
+        e.AddComponent<Image>().color = color;
+    }
+
+    // ── Story Intro ──────────────────────────────────────────────────────────
 
     public void ShowIntro()
     {
