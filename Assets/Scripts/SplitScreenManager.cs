@@ -1,0 +1,287 @@
+using TMPro;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.UI;
+
+/// <summary>
+/// Sets up 2-player side-by-side split-screen:
+/// - Left half: Player 1 (Keyboard + Mouse)
+/// - Right half: Player 2 (RemoteGamepad / Unity InputSystem Gamepad)
+/// Automatically clones Player 2 if only one PlayerThrower exists in the scene.
+/// </summary>
+public class SplitScreenManager : MonoBehaviour
+{
+    [Header("Split Screen Settings")]
+    public bool enableSplitScreen = true;
+    public int p2GamepadIndex = 0;
+    public Vector3 p2SpawnOffset = new Vector3(1.5f, 0f, 0f);
+
+    private bool setupDone;
+    private GameObject dividerLine;
+    private GameObject p1Badge;
+    private GameObject p2Badge;
+    private TMP_Text p2StatusText;
+    private PlayerThrower player1;
+    private PlayerThrower player2;
+
+    public static SplitScreenManager EnsureInitialized()
+    {
+        SplitScreenManager existing = FindFirstObjectByType<SplitScreenManager>();
+        if (existing == null)
+        {
+            GameObject host = new GameObject("SplitScreenManager");
+            existing = host.AddComponent<SplitScreenManager>();
+        }
+        existing.InitializeSplitScreen();
+        return existing;
+    }
+
+    private void Awake()
+    {
+        InitializeSplitScreen();
+    }
+
+    public void InitializeSplitScreen()
+    {
+        if (setupDone || !enableSplitScreen) return;
+
+        PlayerThrower[] existingPlayers = FindObjectsByType<PlayerThrower>(FindObjectsSortMode.None);
+        if (existingPlayers == null || existingPlayers.Length == 0) return;
+
+        setupDone = true;
+
+        // Identify Player 1
+        player1 = existingPlayers[0];
+        for (int i = 0; i < existingPlayers.Length; i++)
+        {
+            if (existingPlayers[i].playerIndex == 0)
+            {
+                player1 = existingPlayers[i];
+                break;
+            }
+        }
+
+        ConfigurePlayer1(player1);
+
+        // Identify or spawn Player 2
+        for (int i = 0; i < existingPlayers.Length; i++)
+        {
+            if (existingPlayers[i] != player1)
+            {
+                player2 = existingPlayers[i];
+                break;
+            }
+        }
+
+        if (player2 == null)
+            player2 = SpawnPlayer2From(player1);
+
+        if (player2 != null)
+            ConfigurePlayer2(player2);
+
+        BuildSplitScreenUI();
+    }
+
+    private void ConfigurePlayer1(PlayerThrower p1)
+    {
+        p1.playerIndex = 0;
+        p1.controlMode = PlayerThrower.ControlMode.KeyboardMouse;
+
+        Camera p1Cam = p1.GetComponentInChildren<Camera>();
+        if (p1Cam != null)
+            p1Cam.rect = new Rect(0f, 0f, 0.5f, 1f);
+    }
+
+    private PlayerThrower SpawnPlayer2From(PlayerThrower p1)
+    {
+        Vector3 spawnPos = FindSafeSpawnPosition(p1);
+        GameObject p2Obj = Instantiate(p1.gameObject, spawnPos, p1.transform.rotation);
+        p2Obj.name = "Player2_RemoteGamepad";
+
+        // Ensure CharacterController respects exact spawn position
+        CharacterController cc = p2Obj.GetComponent<CharacterController>();
+        if (cc != null)
+        {
+            cc.enabled = false;
+            p2Obj.transform.position = spawnPos;
+            cc.enabled = true;
+        }
+
+        // Subtle cool tint on P2 renderers so players can distinguish each other in-world
+        Renderer[] renderers = p2Obj.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            if (renderers[i].material != null && renderers[i].material.HasProperty("_BaseColor"))
+            {
+                Color c = renderers[i].material.GetColor("_BaseColor");
+                renderers[i].material.SetColor("_BaseColor", Color.Lerp(c, new Color(0.55f, 0.85f, 1f, 1f), 0.25f));
+            }
+        }
+
+        return p2Obj.GetComponent<PlayerThrower>();
+    }
+
+    private void ConfigurePlayer2(PlayerThrower p2)
+    {
+        p2.playerIndex = 1;
+        p2.controlMode = PlayerThrower.ControlMode.Gamepad;
+        p2.gamepadIndex = p2GamepadIndex;
+
+        Camera p2Cam = p2.GetComponentInChildren<Camera>();
+        if (p2Cam != null)
+        {
+            p2Cam.tag = "Untagged";
+            p2Cam.rect = new Rect(0.5f, 0f, 0.5f, 1f);
+
+            AudioListener extraListener = p2Cam.GetComponent<AudioListener>();
+            if (extraListener != null)
+                Destroy(extraListener);
+        }
+    }
+
+    private Vector3 FindSafeSpawnPosition(PlayerThrower p1)
+    {
+        Vector3[] candidates =
+        {
+            p1.transform.position + p1.transform.TransformDirection(p2SpawnOffset),
+            p1.transform.position + p1.transform.right * 1.5f,
+            p1.transform.position - p1.transform.right * 1.5f,
+            p1.transform.position + p1.transform.forward * 1.5f,
+            p1.transform.position - p1.transform.forward * 1.5f
+        };
+
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            Vector3 candidate = candidates[i];
+            if (NavMesh.SamplePosition(candidate, out NavMeshHit navHit, 1.5f, NavMesh.AllAreas))
+            {
+                Vector3 pos = new Vector3(navHit.position.x, p1.transform.position.y, navHit.position.z);
+                if (!Physics.CheckSphere(pos + Vector3.up * 0.9f, 0.35f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    return pos;
+            }
+        }
+
+        return p1.transform.position + p1.transform.right * 1.4f;
+    }
+
+    private void BuildSplitScreenUI()
+    {
+        Canvas canvas = FindFirstObjectByType<Canvas>();
+        if (canvas == null) return;
+
+        TMP_FontAsset sharedFont = null;
+        TMP_Text existingTmp = FindFirstObjectByType<TMP_Text>();
+        if (existingTmp != null)
+            sharedFont = existingTmp.font;
+
+        // Vertical Split-Screen Divider Line
+        dividerLine = new GameObject("SplitScreen_Divider");
+        dividerLine.transform.SetParent(canvas.transform, false);
+        dividerLine.transform.SetAsFirstSibling();
+        RectTransform divRect = dividerLine.AddComponent<RectTransform>();
+        divRect.anchorMin = new Vector2(0.5f, 0f);
+        divRect.anchorMax = new Vector2(0.5f, 1f);
+        divRect.pivot = new Vector2(0.5f, 0.5f);
+        divRect.anchoredPosition = Vector2.zero;
+        divRect.sizeDelta = new Vector2(3f, 0f);
+        dividerLine.AddComponent<Image>().color = new Color(0.96f, 0.65f, 0.12f, 0.75f);
+
+        // Bottom-Left P1 Badge
+        p1Badge = CreateCornerBadge(
+            canvas.transform,
+            "P1_Badge",
+            new Vector2(0f, 0f),
+            new Vector2(0f, 0f),
+            new Vector2(18f, 14f),
+            new Vector2(390f, 34f),
+            "P1: WASD + Mouse  |  P: Grab  •  Space: Throw",
+            sharedFont,
+            out _
+        );
+
+        // Bottom-Right P2 RemoteGamepad Badge
+        p2Badge = CreateCornerBadge(
+            canvas.transform,
+            "P2_Badge",
+            new Vector2(1f, 0f),
+            new Vector2(1f, 0f),
+            new Vector2(-18f, 14f),
+            new Vector2(460f, 34f),
+            "P2: Waiting for RemoteGamepad...",
+            sharedFont,
+            out p2StatusText
+        );
+    }
+
+    private GameObject CreateCornerBadge(
+        Transform parent,
+        string objName,
+        Vector2 anchor,
+        Vector2 pivot,
+        Vector2 anchoredPos,
+        Vector2 size,
+        string initialText,
+        TMP_FontAsset font,
+        out TMP_Text textOut)
+    {
+        GameObject obj = new GameObject(objName);
+        obj.transform.SetParent(parent, false);
+        obj.transform.SetAsFirstSibling();
+
+        RectTransform rt = obj.AddComponent<RectTransform>();
+        rt.anchorMin = anchor;
+        rt.anchorMax = anchor;
+        rt.pivot = pivot;
+        rt.anchoredPosition = anchoredPos;
+        rt.sizeDelta = size;
+
+        obj.AddComponent<Image>().color = new Color(0.07f, 0.09f, 0.13f, 0.85f);
+
+        GameObject txtObj = new GameObject("Label");
+        txtObj.transform.SetParent(obj.transform, false);
+        RectTransform trt = txtObj.AddComponent<RectTransform>();
+        trt.anchorMin = Vector2.zero;
+        trt.anchorMax = Vector2.one;
+        trt.offsetMin = new Vector2(10f, 2f);
+        trt.offsetMax = new Vector2(-10f, -2f);
+
+        TextMeshProUGUI tmp = txtObj.AddComponent<TextMeshProUGUI>();
+        if (font != null) tmp.font = font;
+        tmp.text = initialText;
+        tmp.fontSize = 15f;
+        tmp.fontStyle = FontStyles.Bold;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.color = Color.white;
+        textOut = tmp;
+
+        return obj;
+    }
+
+    private void Update()
+    {
+        bool showGameplayOverlay = Time.timeScale > 0f;
+
+        if (dividerLine != null && dividerLine.activeSelf != showGameplayOverlay)
+            dividerLine.SetActive(showGameplayOverlay);
+
+        if (p1Badge != null && p1Badge.activeSelf != showGameplayOverlay)
+            p1Badge.SetActive(showGameplayOverlay);
+
+        if (p2Badge != null && p2Badge.activeSelf != showGameplayOverlay)
+            p2Badge.SetActive(showGameplayOverlay);
+
+        if (showGameplayOverlay && p2StatusText != null && player2 != null)
+        {
+            if (player2.IsGamepadConnected)
+            {
+                p2StatusText.text = "P2 (RemoteGamepad): X/L1 Grab • A/R1/RT Throw • Y Aim";
+                p2StatusText.color = new Color(0.94f, 0.96f, 0.98f, 1f);
+            }
+            else
+            {
+                p2StatusText.text = "P2: Connect RemoteGamepad (Phone Controller)";
+                p2StatusText.color = new Color(0.96f, 0.65f, 0.12f, 1f);
+            }
+        }
+    }
+}
