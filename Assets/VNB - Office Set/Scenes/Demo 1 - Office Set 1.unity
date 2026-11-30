@@ -10178,7 +10178,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMovement
   startCell: {x: 1, y: 0}
   cellsPerSecond: 18
-  heightOffset: 1
+  heightOffset: 0
   inputBufferSeconds: 0.2
   stickDeadzone: 0.15
   holdStepDelay: 0.08
@@ -30010,6 +30010,7 @@ MonoBehaviour:
   cellsPerSecond: 2
   stepTravelFraction: 0.35
   heightOffset: 0
+  stunStarsPrefab: {fileID: 7529805895049618185, guid: e8c016ec2189a9949897210cef21e866, type: 3}
 --- !u!136 &1683271970
 CapsuleCollider:
   m_ObjectHideFlags: 0
@@ -32185,7 +32186,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMovement
   startCell: {x: 2, y: 0}
   cellsPerSecond: 18
-  heightOffset: 1
+  heightOffset: 0
   inputBufferSeconds: 0.2
   stickDeadzone: 0.15
   holdStepDelay: 0.08
@@ -36112,7 +36113,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMovement
   startCell: {x: 3, y: 0}
   cellsPerSecond: 18
-  heightOffset: 1
+  heightOffset: 0
   inputBufferSeconds: 0.2
   stickDeadzone: 0.15
   holdStepDelay: 0.08

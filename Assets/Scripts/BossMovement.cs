@@ -1,6 +1,14 @@
 using System.Collections.Generic;
 using UnityEngine;
 
+public enum PatrolStyle
+{
+    Outer,
+    Inner,
+    Mixed,
+    Zigzag
+}
+
 public class BossMovement : MonoBehaviour
 {
     [SerializeField]
@@ -14,6 +22,11 @@ public class BossMovement : MonoBehaviour
 
     [SerializeField]
     private float heightOffset = 1f;
+
+    [SerializeField] private GameObject stunStarsPrefab;
+    private Transform stunStars;
+    private Transform stunHead;
+    private float stunHeight;
 
     private BoardGrid grid;
     private PlayerMovement[] players;
@@ -44,6 +57,8 @@ public class BossMovement : MonoBehaviour
         Vector2Int.down,
         Vector2Int.left
     };
+
+    public PatrolStyle CurrentPatrolStyle { get; private set; }
 
     public float BaseSpeed => cellsPerSecond;
     public float CurrentSpeed => currentCellsPerSecond;
@@ -128,10 +143,52 @@ public class BossMovement : MonoBehaviour
         return count == 0 ? currentCell : currentCell + escapeOptions[escapeRandom.Next(count)];
     }
 
+    // The gameplay timer drives the orbit, including pauses between rounds.
+    public void SetStunRemaining(double seconds)
+    {
+        if (seconds <= 0)
+        {
+            if (stunStars != null)
+                stunStars.gameObject.SetActive(false);
+            return;
+        }
+
+        if (stunStars == null)
+        {
+            if (stunStarsPrefab == null)
+                return;
+            stunStars = Instantiate(stunStarsPrefab, transform).transform;
+            Transform foot = null;
+            if (characterAnimator != null && characterAnimator.isHuman)
+            {
+                stunHead = characterAnimator.GetBoneTransform(HumanBodyBones.Head);
+                foot = characterAnimator.GetBoneTransform(HumanBodyBones.LeftFoot);
+            }
+            stunHeight = stunHead != null && foot != null
+                ? Vector3.Distance(stunHead.position, foot.position)
+                : grid.cellSize;
+            // The prefab is modeled in units of character height.
+            stunStars.localScale = Vector3.one * (stunHeight / Mathf.Max(0.001f, transform.lossyScale.y));
+        }
+
+        if (!stunStars.gameObject.activeSelf)
+            stunStars.gameObject.SetActive(true);
+        stunStars.rotation = Quaternion.Euler(0f, (float)seconds * -210f, 0f);
+        PositionStunStars();
+    }
+
+    private void PositionStunStars()
+    {
+        Vector3 head = stunHead != null ? stunHead.position : transform.position + Vector3.up * stunHeight;
+        stunStars.position = head + Vector3.up * (stunHeight * 0.22f);
+    }
+
     private void LateUpdate()
     {
         if (characterAnimator != null && characterAnimator.runtimeAnimatorController != null)
             characterAnimator.SetBool(IsWalking, lastWalkFrame == Time.frameCount);
+        if (stunStars != null && stunStars.gameObject.activeSelf)
+            PositionStunStars();
     }
 
     // Resets the boss at its base speed and builds the patrol for this round's seed.
@@ -163,6 +220,7 @@ public class BossMovement : MonoBehaviour
             return false;
         }
 
+        SetStunRemaining(0);
         currentCellsPerSecond = initialSpeed;
         characterAnimator = GetComponentInChildren<Animator>(true);
         normalController = characterAnimator != null ? characterAnimator.runtimeAnimatorController : null;
@@ -188,33 +246,54 @@ public class BossMovement : MonoBehaviour
         currentCellsPerSecond = Mathf.Max(0.01f, newCellsPerSecond);
     }
 
-    // Shuffles the nine corners and intersections into a repeatable route.
+    // Each leg follows a corridor between junctions. The last leg reconnects to the first.
     private void GeneratePatrol(int seed)
     {
-        patrol.Clear();
+        // Saved match seeds start at 1. Cycling them gives all four styles in four games.
+        CurrentPatrolStyle = (PatrolStyle)((seed % 4 + 3) % 4);
+        var random = new System.Random(seed);
+
+        // Rotate the route, choose its traversal direction, and vary its starting waypoint.
+        Vector2Int north = Directions[random.Next(Directions.Length)];
+        Vector2Int east = new Vector2Int(north.y, -north.x);
+        Vector2Int south = -north;
+        Vector2Int west = -east;
+        Vector2Int ne = north + east, nw = north + west;
+        Vector2Int se = south + east, sw = south + west;
+        Vector2Int center = Vector2Int.zero;
+
+        Vector2Int[] route = CurrentPatrolStyle switch
+        {
+            // A perimeter lap, then one shortcut through the middle.
+            PatrolStyle.Outer => new[] { north, ne, east, se, south, sw, west, nw, north, center, south, sw, west, nw },
+            // Cross both central corridors, doubling back at their ends.
+            PatrolStyle.Inner => new[] { north, center, south, center, west, center, east, center },
+            // Alternate two perimeter legs with a crossing through the center.
+            PatrolStyle.Mixed => new[] { north, ne, east, center, west, sw, south, center },
+            // Loop through all four quadrants, turning ninety degrees at every junction.
+            PatrolStyle.Zigzag => new[] { north, ne, east, center, south, se, east, center,
+                                         north, nw, west, center, south, sw, west, center },
+            _ => throw new System.InvalidOperationException("Unknown boss patrol style.")
+        };
 
         int spacing = BoardGrid.Size / 2;
-
-        for (int x = 0; x < BoardGrid.Size; x += spacing)
+        Vector2Int boardCenter = new Vector2Int(spacing, spacing);
+        int offset = random.Next(route.Length);
+        int direction = random.Next(2) == 0 ? 1 : -1;
+        int nearestDistance = int.MaxValue;
+        patrol.Clear();
+        for (int i = 0; i < route.Length; i++)
         {
-            for (int y = 0; y < BoardGrid.Size; y += spacing)
+            Vector2Int waypoint = boardCenter + route[offset] * spacing;
+            patrol.Add(waypoint);
+            int distance = (waypoint - currentCell).sqrMagnitude;
+            if (distance < nearestDistance)
             {
-                patrol.Add(new Vector2Int(x, y));
+                patrolIndex = i;
+                nearestDistance = distance;
             }
+            offset = (offset + direction + route.Length) % route.Length;
         }
-
-        System.Random random = new System.Random(seed);
-
-        for (int i = patrol.Count - 1; i > 0; i--)
-        {
-            int j = random.Next(i + 1);
-
-            Vector2Int temporary = patrol[i];
-            patrol[i] = patrol[j];
-            patrol[j] = temporary;
-        }
-
-        patrolIndex = 0;
     }
 
     // Each beat covers one adjacent tile and includes a pause at its center.

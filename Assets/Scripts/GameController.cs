@@ -443,6 +443,8 @@ public class GameController : MonoBehaviour
 
         double stunned = Math.Min(stunRemaining, dt);
         stunRemaining -= stunned;
+        if (stunned > 0)
+            boss.SetStunRemaining(stunRemaining);
         if (stunned >= dt)
         {
             AccountTime(dt, false, seen);
@@ -489,7 +491,8 @@ public class GameController : MonoBehaviour
         }
 
         boss.Release();
-        stunRemaining = 2.0;
+        stunRemaining = 3.0;
+        boss.SetStunRemaining(stunRemaining);
         ui.ShowAnnouncement("Rescued! Boss stunned", GameUI.RoundCompleteBannerColor, 2f);
         AccountTime(movingTime * (1 - contact), false, false);
     }
@@ -824,7 +827,8 @@ public class GameController : MonoBehaviour
             currentRound == 1 ? Math.Max(0, currentRoundDuration - roundElapsed) : roundElapsed,
             currentRound == 1,
             score,
-            captureCount
+            captureCount,
+            boss.CurrentPatrolStyle
         );
     }
 

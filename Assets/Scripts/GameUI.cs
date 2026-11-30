@@ -136,7 +136,7 @@ public class GameUI : MonoBehaviour
             "HUD",
             canvasObject.transform,
             new Vector2(16, -16),
-            new Vector2(204, 122)
+            new Vector2(228, 150)
         );
 
         hudRect.anchorMin = hudRect.anchorMax = hudRect.pivot = new Vector2(0f, 1f);
@@ -150,7 +150,7 @@ public class GameUI : MonoBehaviour
             "HUD Text",
             hudRect,
             Vector2.zero,
-            new Vector2(180, 110),
+            new Vector2(204, 138),
             21
         );
         hudText.alignment = TextAlignmentOptions.MidlineLeft;
@@ -712,10 +712,11 @@ public class GameUI : MonoBehaviour
         double seconds,
         bool countdown,
         int score,
-        int captures)
+        int captures,
+        PatrolStyle patrolStyle)
     {
         string clock = countdown ? "Time left" : "Elapsed";
-        hudText.text = $"{roundName}\n{clock}: {seconds:0.0}s\nScore: {score}\nCaptures: {captures}/{GameController.CaptureLimit}";
+        hudText.text = $"{roundName}\n{clock}: {seconds:0.0}s\nScore: {score}\nCaptures: {captures}/{GameController.CaptureLimit}\nPatrol style: {patrolStyle}";
     }
 
     private static bool CheckFontSupportsArrows(TMP_FontAsset font)
