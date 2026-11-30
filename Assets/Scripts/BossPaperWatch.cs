@@ -20,9 +20,18 @@ public class BossPaperWatch : MonoBehaviour
 
     private readonly HashSet<GameObject> penalizedPapers = new HashSet<GameObject>();
     private float nextScanTime;
+    private float baseSightRange;
+    private float baseViewAngle;
+    private float baseScanInterval;
+
+    public bool IsPaused { get; set; }
 
     private void Awake()
     {
+        baseSightRange = sightRange;
+        baseViewAngle = viewAngle;
+        baseScanInterval = scanInterval;
+
         if (eyeOrigin == null)
             eyeOrigin = transform;
         if (animator == null)
@@ -31,8 +40,16 @@ public class BossPaperWatch : MonoBehaviour
             scoreZone = FindFirstObjectByType<BinScoreZone>();
     }
 
+    public void SetPhaseModifiers(float rangeMultiplier, float angleMultiplier, float intervalMultiplier)
+    {
+        sightRange = baseSightRange * Mathf.Max(0.5f, rangeMultiplier);
+        viewAngle = Mathf.Clamp(baseViewAngle * Mathf.Max(0.5f, angleMultiplier), 10f, 180f);
+        scanInterval = Mathf.Max(0.1f, baseScanInterval * Mathf.Max(0.25f, intervalMultiplier));
+    }
+
     private void Update()
     {
+        if (IsPaused) return;
         if (scoreZone != null && scoreZone.GameEnded) return;
         if (Time.time < nextScanTime) return;
 
@@ -83,8 +100,18 @@ public class BossPaperWatch : MonoBehaviour
                 Destroy(paperRoot);
         }
 
-        if (spottedAny && animator != null && !string.IsNullOrEmpty(madTriggerName))
+        if (spottedAny && animator != null && HasParameter(animator, madTriggerName))
             animator.SetTrigger(madTriggerName);
+    }
+
+    private bool HasParameter(Animator anim, string paramName)
+    {
+        if (anim == null || string.IsNullOrEmpty(paramName)) return false;
+        foreach (AnimatorControllerParameter param in anim.parameters)
+        {
+            if (param.name == paramName) return true;
+        }
+        return false;
     }
 
     private GameObject ResolvePaperObject(GameObject taggedObj)

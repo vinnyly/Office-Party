@@ -11489,6 +11489,8 @@ MonoBehaviour:
   visionRange: 6
   visionAngle: 60
   playerThrowers: []
+  staplerPrefab: {fileID: 3157376685515044691, guid: 9334802947a112d489eb0ad702ab585a, type: 3}
+  staplerScale: 2
 --- !u!195 &1094305782
 NavMeshAgent:
   m_ObjectHideFlags: 0
@@ -14240,8 +14242,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d8d20c1a28c7545ada8d25759fdfa308, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BinScoreZone
-  pointsPerBasket: 1
-  penaltyPerSpottedPaper: 5
+  pointsPerBasket: 5
+  penaltyPerSpottedPaper: 3
   winScore: 30
   loseScore: -20
   startingScore: 0

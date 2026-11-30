@@ -1,8 +1,22 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class PlayerThrower : MonoBehaviour
 {
+    public enum ControlMode
+    {
+        KeyboardMouse,
+        Gamepad
+    }
+
+    [Header("Multiplayer & Input")]
+    public int playerIndex = 0;
+    public ControlMode controlMode = ControlMode.KeyboardMouse;
+    public int gamepadIndex = 0;
+    public float gamepadLookSensitivity = 135f;
+    public float gamepadDeadzone = 0.14f;
+
     [Header("Movement & Look")]
     public float walkSpeed = 3.5f;
     public float mouseSensitivity = 2f;
@@ -50,14 +64,30 @@ public class PlayerThrower : MonoBehaviour
     private bool isBinAiming;
     private Material sharedDotMat;
 
+    private float slowMultiplier = 1f;
+    private float slowEndTime;
+    private Vector3 knockbackVelocity;
+
+    private bool prevRightTriggerHeld;
+    private bool prevLeftTriggerHeld;
+
+    public bool IsHoldingPaper => heldPaperRb != null;
+    public bool IsMoving { get; private set; }
+    public bool IsGamepadConnected => GetAssignedGamepad() != null;
+    public string ConnectedGamepadName => GetAssignedGamepad()?.displayName ?? "Waiting for RemoteGamepad...";
+
     private readonly List<Transform> guideDots = new List<Transform>();
     private readonly List<PaperFlightTracker> activeFlights = new List<PaperFlightTracker>();
 
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
-        if (cameraTransform == null && Camera.main != null)
-            cameraTransform = Camera.main.transform;
+        if (cameraTransform == null)
+        {
+            Camera cam = GetComponentInChildren<Camera>();
+            if (cam != null) cameraTransform = cam.transform;
+            else if (Camera.main != null && playerIndex == 0) cameraTransform = Camera.main.transform;
+        }
         if (animator == null)
             animator = GetComponentInChildren<Animator>();
 
@@ -74,27 +104,35 @@ public class PlayerThrower : MonoBehaviour
 
     private void OnEnable()
     {
-        LockCursor(true);
+        if (controlMode == ControlMode.KeyboardMouse)
+            LockCursor(true);
     }
 
     private void OnDisable()
     {
-        LockCursor(false);
+        if (controlMode == ControlMode.KeyboardMouse)
+            LockCursor(false);
+    }
+
+    private void OnDestroy()
+    {
+        for (int i = 0; i < guideDots.Count; i++)
+        {
+            if (guideDots[i] != null)
+                Destroy(guideDots[i].gameObject);
+        }
+        guideDots.Clear();
     }
 
     private void Update()
     {
         if (Time.timeScale == 0f) return;
-        
-        HandleCursorLock();
+
+        if (controlMode == ControlMode.KeyboardMouse)
+            HandleCursorLock();
+
         HandleLookAndMove();
-        HandleAimToggle();
-
-        if (Input.GetKeyDown(KeyCode.P) && heldPaperRb == null)
-            SpawnPaperInHand();
-
-        if (Input.GetKeyDown(KeyCode.Space) && heldPaperRb != null)
-            ThrowHeldPaper();
+        HandleActions();
 
         UpdateGuideDots();
         UpdateActiveFlights();
@@ -102,10 +140,13 @@ public class PlayerThrower : MonoBehaviour
 
     private void HandleCursorLock()
     {
-        if (Input.GetKeyDown(KeyCode.Escape))
+        Keyboard kb = Keyboard.current;
+        Mouse mouse = Mouse.current;
+
+        if (kb != null && kb.escapeKey.wasPressedThisFrame)
             LockCursor(false);
 
-        if (Input.GetMouseButtonDown(0) && Cursor.lockState != CursorLockMode.Locked)
+        if (mouse != null && mouse.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
             LockCursor(true);
     }
 
@@ -115,25 +156,87 @@ public class PlayerThrower : MonoBehaviour
         Cursor.visible = !locked;
     }
 
+    private Gamepad GetAssignedGamepad()
+    {
+        if (Gamepad.all.Count == 0) return null;
+        if (gamepadIndex >= 0 && gamepadIndex < Gamepad.all.Count)
+            return Gamepad.all[gamepadIndex];
+        return Gamepad.current;
+    }
+
     private void HandleLookAndMove()
     {
-        float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity * 100f * Time.deltaTime;
-        float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity * 100f * Time.deltaTime;
+        float lookX = 0f;
+        float lookY = 0f;
+        float h = 0f;
+        float v = 0f;
 
-        transform.Rotate(Vector3.up * mouseX);
-        pitch = Mathf.Clamp(pitch - mouseY, minPitch, maxPitch);
+        if (controlMode == ControlMode.KeyboardMouse)
+        {
+            Mouse mouse = Mouse.current;
+            if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
+            {
+                Vector2 delta = mouse.delta.ReadValue();
+                lookX = delta.x * mouseSensitivity * 0.05f;
+                lookY = delta.y * mouseSensitivity * 0.05f;
+            }
+
+            Keyboard kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.dKey.isPressed) h += 1f;
+                if (kb.aKey.isPressed) h -= 1f;
+                if (kb.wKey.isPressed) v += 1f;
+                if (kb.sKey.isPressed) v -= 1f;
+            }
+        }
+        else
+        {
+            Gamepad pad = GetAssignedGamepad();
+            if (pad != null)
+            {
+                Vector2 moveStick = pad.leftStick.ReadValue();
+                if (moveStick.magnitude >= gamepadDeadzone)
+                {
+                    h = moveStick.x;
+                    v = moveStick.y;
+                }
+
+                Vector2 lookStick = pad.rightStick.ReadValue();
+                if (lookStick.magnitude >= gamepadDeadzone)
+                {
+                    lookX = lookStick.x * gamepadLookSensitivity * Time.deltaTime;
+                    lookY = lookStick.y * gamepadLookSensitivity * Time.deltaTime;
+                }
+            }
+        }
+
+        transform.Rotate(Vector3.up * lookX);
+        pitch = Mathf.Clamp(pitch - lookY, minPitch, maxPitch);
         if (cameraTransform != null)
             cameraTransform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
 
-        float h = Input.GetAxis("Horizontal");
-        float v = Input.GetAxis("Vertical");
         Vector2 inputDir = new Vector2(h, v);
-        float currentSpeed = inputDir.sqrMagnitude > 0.001f ? walkSpeed : 0f;
+        IsMoving = inputDir.sqrMagnitude > 0.01f;
+
+        if (Time.time >= slowEndTime)
+            slowMultiplier = 1f;
+
+        float effectiveSpeed = walkSpeed * slowMultiplier;
+        float currentSpeed = IsMoving ? effectiveSpeed : 0f;
 
         if (animator != null)
             animator.SetFloat("Speed", currentSpeed);
 
-        Vector3 move = (transform.right * h + transform.forward * v).normalized * walkSpeed;
+        Vector3 move = (transform.right * h + transform.forward * v);
+        if (move.sqrMagnitude > 1f) move.Normalize();
+        move *= effectiveSpeed;
+
+        if (knockbackVelocity.sqrMagnitude > 0.001f)
+        {
+            move += knockbackVelocity;
+            knockbackVelocity = Vector3.MoveTowards(knockbackVelocity, Vector3.zero, 18f * Time.deltaTime);
+        }
 
         if (controller.isGrounded && verticalVelocity < 0f)
             verticalVelocity = -2f;
@@ -144,10 +247,76 @@ public class PlayerThrower : MonoBehaviour
         controller.Move(move * Time.deltaTime);
     }
 
-    private void HandleAimToggle()
+    private void HandleActions()
     {
-        if (Input.GetKeyDown(KeyCode.Tab) || Input.GetMouseButtonDown(1))
+        bool grabPressed = false;
+        bool throwPressed = false;
+        bool aimTogglePressed = false;
+
+        if (controlMode == ControlMode.KeyboardMouse)
+        {
+            Keyboard kb = Keyboard.current;
+            Mouse mouse = Mouse.current;
+
+            if (kb != null)
+            {
+                grabPressed = kb.pKey.wasPressedThisFrame;
+                throwPressed = kb.spaceKey.wasPressedThisFrame;
+                aimTogglePressed = kb.tabKey.wasPressedThisFrame;
+            }
+            if (mouse != null && mouse.rightButton.wasPressedThisFrame)
+                aimTogglePressed = true;
+        }
+        else
+        {
+            Gamepad pad = GetAssignedGamepad();
+            if (pad != null)
+            {
+                grabPressed = pad.buttonWest.wasPressedThisFrame || pad.leftShoulder.wasPressedThisFrame;
+
+                bool rtHeld = pad.rightTrigger.ReadValue() > 0.5f;
+                bool ltHeld = pad.leftTrigger.ReadValue() > 0.5f;
+
+                throwPressed = pad.buttonSouth.wasPressedThisFrame
+                               || pad.rightShoulder.wasPressedThisFrame
+                               || (rtHeld && !prevRightTriggerHeld);
+
+                aimTogglePressed = pad.buttonNorth.wasPressedThisFrame
+                                   || (ltHeld && !prevLeftTriggerHeld);
+
+                prevRightTriggerHeld = rtHeld;
+                prevLeftTriggerHeld = ltHeld;
+            }
+        }
+
+        if (aimTogglePressed)
             isBinAiming = !isBinAiming;
+
+        if (grabPressed && heldPaperRb == null)
+            SpawnPaperInHand();
+
+        if (throwPressed && heldPaperRb != null)
+            ThrowHeldPaper();
+    }
+
+    public void ApplySlow(float multiplier, float duration)
+    {
+        slowMultiplier = Mathf.Clamp(multiplier, 0.2f, 1f);
+        slowEndTime = Mathf.Max(slowEndTime, Time.time + duration);
+    }
+
+    public void ApplyKnockback(Vector3 horizontalImpulse)
+    {
+        horizontalImpulse.y = 0f;
+        knockbackVelocity += horizontalImpulse;
+    }
+
+    public void KnockPaperOutOfHand()
+    {
+        if (heldPaperRb == null) return;
+        Destroy(heldPaperRb.gameObject);
+        heldPaperRb = null;
+        SetGuideDotsVisible(false);
     }
 
     private void SpawnPaperInHand()
@@ -212,20 +381,16 @@ public class PlayerThrower : MonoBehaviour
         return angleToBin <= autoAssistConeAngle;
     }
 
-        private Vector3 GetThrowImpulse(out bool lockedOn)
+    private Vector3 GetThrowImpulse(out bool lockedOn)
     {
         lockedOn = false;
         Vector3 origin = throwPoint != null ? throwPoint.position : transform.position + Vector3.up;
         float mass = (heldPaperRb != null && heldPaperRb.mass > 0.0001f) ? heldPaperRb.mass : 1f;
 
-        // Horizontal forward direction from player yaw (left/right)
         Vector3 flatForward = new Vector3(transform.forward.x, 0f, transform.forward.z).normalized;
         if (flatForward.sqrMagnitude < 0.001f)
             flatForward = Vector3.forward;
 
-        // Convert camera pitch into a launch elevation angle:
-        // Looking up (negative pitch in Unity) raises launchAngle -> steeper/higher arc
-        // Looking down (positive pitch) lowers launchAngle -> flatter/longer shot
         float pitchDeg = cameraTransform != null ? cameraTransform.localEulerAngles.x : 0f;
         if (pitchDeg > 180f) pitchDeg -= 360f;
         float launchAngleDeg = Mathf.Clamp(-pitchDeg + 20f, 5f, 75f);
@@ -274,7 +439,7 @@ public class PlayerThrower : MonoBehaviour
         for (int i = 0; i < dotCount; i++)
         {
             GameObject dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            dot.name = $"TrajectoryDot_{i}";
+            dot.name = $"TrajectoryDot_P{playerIndex}_{i}";
             dot.transform.SetParent(null);
             dot.transform.localScale = Vector3.one * dotSize;
 
@@ -346,7 +511,7 @@ public class PlayerThrower : MonoBehaviour
     {
         for (int i = 0; i < guideDots.Count; i++)
         {
-            if (guideDots[i].gameObject.activeSelf != visible)
+            if (guideDots[i] != null && guideDots[i].gameObject.activeSelf != visible)
                 guideDots[i].gameObject.SetActive(visible);
         }
     }
