@@ -2,18 +2,21 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 
 [DisallowMultipleComponent]
 public class GameController : MonoBehaviour
 {
     public const int MaxPlayers = 4;
+    private const string NextGameScene = "Demo 2 - Office Set 1";
 
     private enum GameState
     {
         Menu,
         Playing,
         RoundTransition,
-        Defeat
+        Defeat,
+        Victory
     }
 
     [SerializeField] private BoardGrid grid;
@@ -39,7 +42,7 @@ public class GameController : MonoBehaviour
     private float nightmareStartSpeedBonus = 1f; // Jumps to 5 at Nightmare start
 
     [SerializeField, Min(0)]
-    private int nightmareSpeedUps = 2; // 5 -> 6 -> 7 over 42s
+    private int nightmareSpeedUps = 3; // 5 -> 6 -> 7 -> 8 over 56s
 
     [SerializeField, Min(0.5f)]
     private float speedUpBannerDuration = 2.5f;
@@ -97,6 +100,8 @@ public class GameController : MonoBehaviour
 
     private string CurrentRoundName =>
         currentRound == 1 ? "Round 1" : "Nightmare Round";
+
+    private double RoundTimeLeft => Math.Max(0, currentRoundDuration - roundElapsed);
 
     private void OnEnable()
     {
@@ -412,18 +417,19 @@ public class GameController : MonoBehaviour
         if (state != GameState.Playing)
             return;
 
-        double dt = currentRound == 1
-            ? Math.Min(Time.deltaTime, currentRoundDuration - roundElapsed)
-            : Time.deltaTime;
+        double dt = Math.Min(Time.deltaTime, RoundTimeLeft);
         if (dt <= 0)
             return;
 
         TickMatch(dt);
         if (state != GameState.Playing)
             return;
-        if (currentRound == 1 && roundElapsed + 1e-7 >= currentRoundDuration)
+        if (RoundTimeLeft <= 1e-7)
         {
-            StartNightmareTransition();
+            if (currentRound == 1)
+                StartNightmareTransition();
+            else
+                EndMatch(GameState.Victory);
             return;
         }
         CheckSpeedEscalation();
@@ -474,7 +480,7 @@ public class GameController : MonoBehaviour
             boss.PickUp(touched, bossCarryController, flailingController);
             if (captureCount == CaptureLimit)
             {
-                EndRound();
+                EndMatch(GameState.Defeat);
                 return;
             }
             int slot = activeSlotIndices[activePlayers.IndexOf(touched)] + 1;
@@ -533,8 +539,9 @@ public class GameController : MonoBehaviour
             speedUpsTriggered++;
             boss.SetSpeed(boss.CurrentSpeed + runSpeedIncrement);
 
+            bool finalSpeedUp = currentRound == 2 && speedUpsTriggered == currentRoundMaxSpeedUps;
             ui.ShowAnnouncement(
-                "The Boss is speeding up!",
+                finalSpeedUp ? "Final speedup!" : "The Boss is speeding up!",
                 GameUI.SpeedUpBannerColor,
                 speedUpBannerDuration
             );
@@ -548,11 +555,7 @@ public class GameController : MonoBehaviour
         transitionTimer = 0;
         nightmarePrepared = false;
 
-        ui.ShowAnnouncement(
-            "Round Complete!",
-            GameUI.RoundCompleteBannerColor,
-            0f
-        );
+        ui.ShowAnnouncement("Round Complete!", GameUI.RoundCompleteBannerColor, 0f);
 
         UpdateHud();
     }
@@ -751,12 +754,12 @@ public class GameController : MonoBehaviour
     }
 
     // Updates the high-score record, saves the completed match, and shows its result.
-    private void EndRound()
+    private void EndMatch(GameState outcome)
     {
         if (state != GameState.Playing)
             return;
 
-        state = GameState.Defeat;
+        state = outcome;
         int finalScore = score;
 
         if (finalScore >= saves.Data.highScore)
@@ -773,6 +776,7 @@ public class GameController : MonoBehaviour
         bool saved = saves.Save(out saveError);
 
         ui.ShowResult(
+            outcome == GameState.Victory,
             finalScore,
             saves.Data.highScore,
             totalElapsed,
@@ -783,6 +787,11 @@ public class GameController : MonoBehaviour
         {
             ShowError(saveError);
         }
+    }
+
+    public void LoadNextGame()
+    {
+        SceneManager.LoadScene(NextGameScene, LoadSceneMode.Single);
     }
 
     // Displays the menu without starting a timer or consuming a seed.
@@ -809,7 +818,8 @@ public class GameController : MonoBehaviour
 
         ui.ShowMenu(
             saves.Data.highScore,
-            "Choose controls for at least two players. Touch the carrying boss to rescue. Five captures end the game.",
+            "Choose controls for at least two players. Touch the carrying boss to rescue.\n" +
+            "Survive Nightmare to win. Five captures end the game.",
             slots
         );
 
@@ -819,13 +829,11 @@ public class GameController : MonoBehaviour
         }
     }
 
-    // Round 1 counts down to Nightmare, which continues until the fifth capture.
     private void UpdateHud()
     {
         ui.UpdateHud(
             CurrentRoundName,
-            currentRound == 1 ? Math.Max(0, currentRoundDuration - roundElapsed) : roundElapsed,
-            currentRound == 1,
+            RoundTimeLeft,
             score,
             captureCount,
             boss.CurrentPatrolStyle

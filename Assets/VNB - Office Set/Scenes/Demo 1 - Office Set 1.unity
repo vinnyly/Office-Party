@@ -22496,7 +22496,7 @@ MonoBehaviour:
   speedIncrement: 1
   round1SpeedUps: 2
   nightmareStartSpeedBonus: 1
-  nightmareSpeedUps: 2
+  nightmareSpeedUps: 3
   speedUpBannerDuration: 2.5
   roundCompletePause: 2.5
   nightmareIntroPause: 2

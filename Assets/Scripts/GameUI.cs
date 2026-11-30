@@ -69,6 +69,7 @@ public class GameUI : MonoBehaviour
 
     private Button playButton;
     private Button menuButton;
+    private RectTransform nextGameButton;
 
     private readonly PlayerSlotView[] slotViews = new PlayerSlotView[GameController.MaxPlayers];
     private readonly List<Object> generatedAssets = new List<Object>();
@@ -234,6 +235,15 @@ public class GameUI : MonoBehaviour
             out _
         );
 
+        Button nextGame = CreateButton(
+            "Next Game", cardRect, -10, 360, 50, controller.LoadNextGame, out TMP_Text nextGameLabel
+        );
+        nextGame.image.color = new Color(1f, 0.76f, 0.29f);
+        nextGameLabel.color = OptionSelectedFg;
+        nextGameLabel.fontStyle = FontStyles.Bold;
+        nextGameButton = nextGame.image.rectTransform;
+        nextGameButton.gameObject.SetActive(false);
+
         status = CreateText("Status", cardRect, new Vector2(0, -238), new Vector2(960, 54), 16);
         status.overflowMode = TextOverflowModes.Ellipsis;
 
@@ -311,6 +321,12 @@ public class GameUI : MonoBehaviour
 
     private void Update()
     {
+        if (nextGameButton != null && nextGameButton.gameObject.activeInHierarchy)
+        {
+            float pulse = 1f - Mathf.Cos(Time.unscaledTime * Mathf.PI);
+            nextGameButton.localScale = Vector3.one * (1f + 0.025f * pulse);
+        }
+
         if (announcementBanner == null || !announcementBanner.activeSelf || announcementTimer <= 0f)
             return;
 
@@ -525,6 +541,7 @@ public class GameUI : MonoBehaviour
 
         playerSlotsRoot.SetActive(true);
         menuButton.gameObject.SetActive(false);
+        nextGameButton.gameObject.SetActive(false);
 
         UpdatePlayerSlots(slots);
     }
@@ -630,6 +647,7 @@ public class GameUI : MonoBehaviour
 
     // Displays the round result while leaving the frozen scene visible behind it.
     public void ShowResult(
+        bool won,
         int score,
         int highScore,
         double elapsed,
@@ -638,7 +656,7 @@ public class GameUI : MonoBehaviour
         ApplyResultLayout();
 
         ShowOverlay(
-            "Five captures!",
+            won ? "You Win!" : "Five captures!",
             $"Score: {score}",
             $"High score: {highScore}\n" +
             $"Survived: {elapsed:0.00}s | Carried: {captured}s",
@@ -647,6 +665,7 @@ public class GameUI : MonoBehaviour
 
         playerSlotsRoot.SetActive(false);
         menuButton.gameObject.SetActive(true);
+        nextGameButton.gameObject.SetActive(true);
     }
 
     private void ApplyMenuLayout()
@@ -665,16 +684,16 @@ public class GameUI : MonoBehaviour
 
     private void ApplyResultLayout()
     {
-        cardRect.sizeDelta = new Vector2(620, 440);
+        cardRect.sizeDelta = new Vector2(620, 490);
 
-        title.rectTransform.anchoredPosition = new Vector2(0, 155);
-        scoreText.rectTransform.anchoredPosition = new Vector2(0, 100);
-        details.rectTransform.anchoredPosition = new Vector2(0, 38);
+        title.rectTransform.anchoredPosition = new Vector2(0, 185);
+        scoreText.rectTransform.anchoredPosition = new Vector2(0, 130);
+        details.rectTransform.anchoredPosition = new Vector2(0, 72);
         details.rectTransform.sizeDelta = new Vector2(570, 78);
 
-        playButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -44);
-        menuButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -102);
-        status.rectTransform.anchoredPosition = new Vector2(0, -172);
+        playButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -74);
+        menuButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -130);
+        status.rectTransform.anchoredPosition = new Vector2(0, -198);
         status.rectTransform.sizeDelta = new Vector2(570, 70);
     }
 
@@ -709,14 +728,12 @@ public class GameUI : MonoBehaviour
 
     public void UpdateHud(
         string roundName,
-        double seconds,
-        bool countdown,
+        double timeLeft,
         int score,
         int captures,
         PatrolStyle patrolStyle)
     {
-        string clock = countdown ? "Time left" : "Elapsed";
-        hudText.text = $"{roundName}\n{clock}: {seconds:0.0}s\nScore: {score}\nCaptures: {captures}/{GameController.CaptureLimit}\nPatrol style: {patrolStyle}";
+        hudText.text = $"{roundName}\nTime Left: {timeLeft:0.0}s\nScore: {score}\nCaptures: {captures}/{GameController.CaptureLimit}\nPatrol style: {patrolStyle}";
     }
 
     private static bool CheckFontSupportsArrows(TMP_FontAsset font)
