@@ -122,8 +122,15 @@ public class SplitScreenManager : MonoBehaviour
         if (p2CharacterPrefab != null)
         {
             // ── Receptionist (or custom) visual swap ──────────────────────────
-            // 1. Remove all Renderer children from the clone so the original mesh
-            //    doesn't show through the new character skin.
+            // 1. Remove old Animator and Renderer children from the clone so the
+            //    original mesh/rig animator doesn't show through or conflict with P2's visual.
+            Animator[] oldAnimators = p2Obj.GetComponentsInChildren<Animator>(true);
+            foreach (Animator oldAnim in oldAnimators)
+            {
+                oldAnim.enabled = false;
+                Object.Destroy(oldAnim);
+            }
+
             Renderer[] oldRenderers = p2Obj.GetComponentsInChildren<Renderer>(true);
             foreach (Renderer r in oldRenderers)
             {
@@ -148,24 +155,37 @@ public class SplitScreenManager : MonoBehaviour
                 Object.Destroy(rb);
 
             // 4. Wire up the Animator on PlayerThrower, re-using P1's controller
-            //    and avatar so the same walking/throwing animations play on P2.
+            //    and root-motion settings while keeping the prefab's own Humanoid Avatar
+            //    so the walking animation retargets cleanly onto P2's skeleton.
             PlayerThrower pt = p2Obj.GetComponent<PlayerThrower>();
             if (pt != null)
             {
+                if (pt.throwPoint != null && pt.throwPoint.parent != null && !pt.throwPoint.IsChildOf(visualRoot.transform))
+                {
+                    Transform matchingBone = FindChildRecursive(visualRoot.transform, pt.throwPoint.parent.name);
+                    if (matchingBone != null)
+                        pt.throwPoint.SetParent(matchingBone, false);
+                }
+
                 Animator newAnim = visualRoot.GetComponentInChildren<Animator>(true);
                 if (newAnim != null)
                 {
-                    // Grab P1's animator for its controller + avatar
-                    Animator p1Anim = player1 != null
-                        ? player1.GetComponentInChildren<Animator>(true)
+                    Animator p1Anim = p1 != null
+                        ? p1.GetComponentInChildren<Animator>(true)
                         : null;
 
                     if (p1Anim != null)
                     {
                         newAnim.runtimeAnimatorController = p1Anim.runtimeAnimatorController;
-                        newAnim.avatar                    = p1Anim.avatar;
+                        if (newAnim.avatar == null)
+                            newAnim.avatar = p1Anim.avatar;
+                        newAnim.applyRootMotion = p1Anim.applyRootMotion;
+                        newAnim.updateMode      = p1Anim.updateMode;
+                        newAnim.cullingMode     = p1Anim.cullingMode;
                     }
 
+                    newAnim.Rebind();
+                    newAnim.Update(0f);
                     pt.animator = newAnim;
                 }
             }
@@ -185,6 +205,21 @@ public class SplitScreenManager : MonoBehaviour
         }
 
         return p2Obj.GetComponent<PlayerThrower>();
+    }
+
+    private static Transform FindChildRecursive(Transform root, string targetName)
+    {
+        if (root == null || string.IsNullOrEmpty(targetName)) return null;
+        if (root.name == targetName) return root;
+
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform found = FindChildRecursive(root.GetChild(i), targetName);
+            if (found != null)
+                return found;
+        }
+
+        return null;
     }
 
     private void ConfigurePlayer2(PlayerThrower p2)

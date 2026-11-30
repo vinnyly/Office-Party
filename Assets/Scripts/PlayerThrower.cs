@@ -158,10 +158,52 @@ public class PlayerThrower : MonoBehaviour
 
     private Gamepad GetAssignedGamepad()
     {
-        if (Gamepad.all.Count == 0) return null;
-        if (gamepadIndex >= 0 && gamepadIndex < Gamepad.all.Count)
+        int count = Gamepad.all.Count;
+        if (count == 0) return null;
+
+        if (gamepadIndex > 0 && gamepadIndex < count)
             return Gamepad.all[gamepadIndex];
-        return Gamepad.current;
+
+        for (int i = 0; i < count; i++)
+        {
+            Gamepad gp = Gamepad.all[i];
+            if (gp != null && gp.added && HasGamepadInput(gp))
+                return gp;
+        }
+
+        if (Gamepad.current != null && Gamepad.current.added)
+            return Gamepad.current;
+
+        for (int i = 0; i < count; i++)
+        {
+            Gamepad gp = Gamepad.all[i];
+            if (gp != null && gp.added && IsRemoteGamepad(gp))
+                return gp;
+        }
+
+        return (gamepadIndex >= 0 && gamepadIndex < count) ? Gamepad.all[gamepadIndex] : Gamepad.all[0];
+    }
+
+    private bool HasGamepadInput(Gamepad gp)
+    {
+        float stickThreshold = Mathf.Max(gamepadDeadzone, 0.2f);
+        return gp.leftStick.ReadValue().magnitude >= stickThreshold
+               || gp.rightStick.ReadValue().magnitude >= stickThreshold
+               || gp.rightTrigger.ReadValue() > 0.5f
+               || gp.leftTrigger.ReadValue() > 0.5f
+               || gp.buttonSouth.isPressed
+               || gp.buttonWest.isPressed
+               || gp.buttonNorth.isPressed
+               || gp.leftShoulder.isPressed
+               || gp.rightShoulder.isPressed;
+    }
+
+    private static bool IsRemoteGamepad(Gamepad gp)
+    {
+        string name = gp.name ?? string.Empty;
+        string display = gp.displayName ?? string.Empty;
+        return name.IndexOf("remote", System.StringComparison.OrdinalIgnoreCase) >= 0
+               || display.IndexOf("remote", System.StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     private void HandleLookAndMove()
