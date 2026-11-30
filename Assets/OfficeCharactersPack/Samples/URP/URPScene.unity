@@ -168,10 +168,6 @@ PrefabInstance:
       propertyPath: m_ApplyRootMotion
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: 8712839804944818009, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
-      propertyPath: m_Name
-      value: Receptionist
-      objectReference: {fileID: 0}
     - target: {fileID: 8332197037524043235, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0
@@ -211,6 +207,10 @@ PrefabInstance:
     - target: {fileID: 8332197037524043235, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8712839804944818009, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_Name
+      value: Receptionist
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -401,6 +401,7 @@ GameObject:
   m_Component:
   - component: {fileID: 683277677}
   - component: {fileID: 683277678}
+  - component: {fileID: 683277679}
   m_Layer: 0
   m_Name: Key_Sun
   m_TagString: Untagged
@@ -488,6 +489,35 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
+--- !u!114 &683277679
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 683277676}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
+  m_UsePipelineSettings: 1
+  m_AdditionalLightsShadowResolutionTier: 2
+  m_CustomShadowLayers: 0
+  m_LightCookieSize: {x: 1, y: 1}
+  m_LightCookieOffset: {x: 0, y: 0}
+  m_SoftShadowQuality: 0
+  m_RenderingLayersMask:
+    serializedVersion: 0
+    m_Bits: 1
+  m_ShadowRenderingLayersMask:
+    serializedVersion: 0
+    m_Bits: 1
+  m_Version: 4
+  m_LightLayerMask: 1
+  m_ShadowLayerMask: 1
+  m_RenderingLayers: 1
+  m_ShadowRenderingLayers: 1
 --- !u!1 &850048491
 GameObject:
   m_ObjectHideFlags: 0
@@ -608,6 +638,22 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 1644835316}
     m_Modifications:
+    - target: {fileID: 548526076372827884, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 1275349858541944936, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.55536
+      objectReference: {fileID: 0}
+    - target: {fileID: 1275349858541944936, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.66564
+      objectReference: {fileID: 0}
+    - target: {fileID: 2674778141852929695, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.5
+      objectReference: {fileID: 0}
     - target: {fileID: 3062334895590658199, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
       propertyPath: m_Controller
       value: 
@@ -615,6 +661,42 @@ PrefabInstance:
     - target: {fileID: 3062334895590658199, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
       propertyPath: m_ApplyRootMotion
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5289948682260646342, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 1.3043456
+      objectReference: {fileID: 0}
+    - target: {fileID: 5289948682260646342, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.5586
+      objectReference: {fileID: 0}
+    - target: {fileID: 5289948682260646342, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 0.8162086
+      objectReference: {fileID: 0}
+    - target: {fileID: 6135576514326568512, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.1377393
+      objectReference: {fileID: 0}
+    - target: {fileID: 7062727378222739118, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.5
+      objectReference: {fileID: 0}
+    - target: {fileID: 7076748649695815575, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 2.0882921
+      objectReference: {fileID: 0}
+    - target: {fileID: 7076748649695815575, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.085474
+      objectReference: {fileID: 0}
+    - target: {fileID: 7076748649695815575, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 1.8556
+      objectReference: {fileID: 0}
+    - target: {fileID: 8634637594312527959, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
+      propertyPath: m_Name
+      value: OfficeWorker
       objectReference: {fileID: 0}
     - target: {fileID: 8980095779188968173, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
       propertyPath: m_LocalPosition.x
@@ -655,10 +737,6 @@ PrefabInstance:
     - target: {fileID: 8980095779188968173, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 8634637594312527959, guid: 83208228e90324a269a6120c1cadc77a, type: 3}
-      propertyPath: m_Name
-      value: OfficeWorker
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -830,10 +908,6 @@ PrefabInstance:
       propertyPath: m_Controller
       value: 
       objectReference: {fileID: 9100000, guid: 6f7a87b549e0343d590e7b66a849481e, type: 2}
-    - target: {fileID: 8055012865927290494, guid: 73d73623de411414caefcac79f44c65a, type: 3}
-      propertyPath: m_Name
-      value: Manager
-      objectReference: {fileID: 0}
     - target: {fileID: 3630706134270189246, guid: 73d73623de411414caefcac79f44c65a, type: 3}
       propertyPath: m_ApplyRootMotion
       value: 0
@@ -878,6 +952,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 8055012865927290494, guid: 73d73623de411414caefcac79f44c65a, type: 3}
+      propertyPath: m_Name
+      value: Manager
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -900,10 +978,6 @@ PrefabInstance:
       propertyPath: m_Controller
       value: 
       objectReference: {fileID: 9100000, guid: 6f7a87b549e0343d590e7b66a849481e, type: 2}
-    - target: {fileID: 7709296346971090799, guid: 6c402ae857d2d4f7aa4a3f6305a473db, type: 3}
-      propertyPath: m_Name
-      value: Janitor
-      objectReference: {fileID: 0}
     - target: {fileID: 3987673958938849199, guid: 6c402ae857d2d4f7aa4a3f6305a473db, type: 3}
       propertyPath: m_ApplyRootMotion
       value: 0
@@ -947,6 +1021,10 @@ PrefabInstance:
     - target: {fileID: 7041163071726679509, guid: 6c402ae857d2d4f7aa4a3f6305a473db, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7709296346971090799, guid: 6c402ae857d2d4f7aa4a3f6305a473db, type: 3}
+      propertyPath: m_Name
+      value: Janitor
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

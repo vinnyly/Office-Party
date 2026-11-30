@@ -4954,8 +4954,8 @@ MonoBehaviour:
       m_Calls: []
   m_text: Play Again
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontAsset: {fileID: 11400000, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
+  m_sharedMaterial: {fileID: 2180264, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -8456,8 +8456,8 @@ MonoBehaviour:
       m_Calls: []
   m_text: Continue
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontAsset: {fileID: 11400000, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
+  m_sharedMaterial: {fileID: 2180264, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -9930,8 +9930,8 @@ MonoBehaviour:
       m_Calls: []
   m_text: 'Score: 0'
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontAsset: {fileID: 11400000, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
+  m_sharedMaterial: {fileID: 2180264, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -12311,8 +12311,8 @@ MonoBehaviour:
     paper into the trash bin across the room. Press P to grab a crumpled paper, aim
     using the yellow dots, and press Space to toss it.
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontAsset: {fileID: 11400000, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
+  m_sharedMaterial: {fileID: 2180264, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
@@ -12854,6 +12854,10 @@ PrefabInstance:
       propertyPath: m_LocalScale.z
       value: 0.9
       objectReference: {fileID: 0}
+    - target: {fileID: 3303006342772108896, guid: 73d73623de411414caefcac79f44c65a, type: 3}
+      propertyPath: 'm_Materials.Array.data[6]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 3d50437ae1e7471984dd9575508ca585, type: 2}
     - target: {fileID: 3630706134270189246, guid: 73d73623de411414caefcac79f44c65a, type: 3}
       propertyPath: m_Controller
       value: 
@@ -14634,8 +14638,8 @@ MonoBehaviour:
 
     Want to play again?'
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
-  m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  m_fontAsset: {fileID: 11400000, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
+  m_sharedMaterial: {fileID: 2180264, guid: 1ac11c09156e4d359c65ab8a006f05de, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []
