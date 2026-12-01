@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -27,6 +28,11 @@ public class GameController : MonoBehaviour
     public const int CaptureLimit = 5;
     [SerializeField] private RuntimeAnimatorController bossCarryController;
     [SerializeField] private RuntimeAnimatorController flailingController;
+
+    [Header("Next Game Music")]
+    [SerializeField] private AudioSource minigameMusic;
+    [SerializeField, Min(0f)] private float musicFadeOutSeconds = 1.25f;
+    private bool loadingNextGame;
 
     [Header("Round & Speed Progression")]
     [SerializeField, Min(1f)]
@@ -342,7 +348,7 @@ public class GameController : MonoBehaviour
     // Starts a fresh match at Round 1 and saves the seed to use next time.
     public void Play()
     {
-        if (state == GameState.Playing || state == GameState.RoundTransition)
+        if (loadingNextGame || state == GameState.Playing || state == GameState.RoundTransition)
             return;
 
         if (!recordsLoaded)
@@ -791,13 +797,36 @@ public class GameController : MonoBehaviour
 
     public void LoadNextGame()
     {
-        SceneManager.LoadScene(NextGameScene, LoadSceneMode.Single);
+        if (loadingNextGame) return;
+        loadingNextGame = true;
+        StartCoroutine(FadeMusicAndLoadNextGame());
+    }
+
+    private IEnumerator FadeMusicAndLoadNextGame()
+    {
+        AsyncOperation nextGame = SceneManager.LoadSceneAsync(NextGameScene, LoadSceneMode.Single);
+        nextGame.allowSceneActivation = false;
+
+        if (minigameMusic != null && minigameMusic.isPlaying)
+        {
+            float startingVolume = minigameMusic.volume;
+            float elapsed = 0f;
+            while (elapsed < musicFadeOutSeconds)
+            {
+                yield return null;
+                elapsed += Time.unscaledDeltaTime;
+                minigameMusic.volume = Mathf.Lerp(startingVolume, 0f, elapsed / musicFadeOutSeconds);
+            }
+            minigameMusic.Stop();
+        }
+
+        nextGame.allowSceneActivation = true;
     }
 
     // Displays the menu without starting a timer or consuming a seed.
     public void ShowMenu()
     {
-        if (state == GameState.Playing || state == GameState.RoundTransition)
+        if (loadingNextGame || state == GameState.Playing || state == GameState.RoundTransition)
             return;
 
         boss?.Release();
