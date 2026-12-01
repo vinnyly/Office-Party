@@ -6,8 +6,8 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/SampleScene.unity
-    guid: 99c9720ab356a0642a771bea13969a05
+    path: Assets/Scenes/Intro Cutscene Outside.unity
+    guid: 6c4af4239c2a171468ae8d9129eb49ac
   - enabled: 1
     path: Assets/VNB - Office Set/Scenes/Demo 1 - Office Set 1.unity
     guid: 07dc5aeb3e649d64e8546a1cf01f5e5c
