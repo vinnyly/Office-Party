@@ -56,6 +56,9 @@ public class GameUI : MonoBehaviour
     private Image announcementBg;
     private TMP_Text announcementText;
     private float announcementTimer;
+    private TMP_Text rescueWarning;
+    private Transform shakingCamera;
+    private Vector3 cameraRestPosition;
 
     private RectTransform cardRect;
     private GameObject playerSlotsRoot;
@@ -182,6 +185,14 @@ public class GameUI : MonoBehaviour
 
         announcementText.fontStyle = FontStyles.Bold;
         announcementBanner.SetActive(false);
+
+        rescueWarning = CreateText("Rescue Warning", canvasObject.transform, Vector2.zero, new Vector2(570, 60), 40);
+        rescueWarning.rectTransform.anchorMin = rescueWarning.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+        rescueWarning.fontStyle = FontStyles.Bold;
+        rescueWarning.color = new Color32(76, 23, 112, 255);
+        rescueWarning.outlineColor = new Color32(235, 212, 255, 255);
+        rescueWarning.outlineWidth = 0.18f;
+        rescueWarning.gameObject.SetActive(false);
 
         RectTransform overlayRect = CreateRect(
             "Overlay",
@@ -357,6 +368,44 @@ public class GameUI : MonoBehaviour
 
         announcementTimer = 0f;
         announcementBanner.SetActive(false);
+    }
+
+    // Negative elapsed times mean that the corresponding effect is inactive.
+    public void SetRescueEffects(float warningSeconds, float shakeSeconds)
+    {
+        bool showWarning = warningSeconds >= 0f;
+        if (rescueWarning != null)
+        {
+            if (rescueWarning.gameObject.activeSelf != showWarning)
+                rescueWarning.gameObject.SetActive(showWarning);
+            if (showWarning)
+            {
+                rescueWarning.text = shakeSeconds >= 0f ? "Save your friend NOW!!!" : "Save your buddy!!";
+                float y = Mathf.SmoothStep(32f, -42f, warningSeconds / 0.35f);
+                rescueWarning.rectTransform.anchoredPosition = new Vector2(0f, y);
+            }
+        }
+
+        if (shakeSeconds < 0f)
+        {
+            if (shakingCamera != null)
+            {
+                shakingCamera.position = cameraRestPosition;
+                shakingCamera = null;
+            }
+            return;
+        }
+
+        if (shakingCamera == null)
+        {
+            Camera view = Camera.main;
+            if (view == null)
+                return;
+            shakingCamera = view.transform;
+            cameraRestPosition = shakingCamera.position;
+        }
+        float offset = 0.055f * Mathf.Sin(shakeSeconds * 3f * 2f * Mathf.PI);
+        shakingCamera.position = cameraRestPosition + shakingCamera.right * offset;
     }
 
     // Builds the 4 rounded-square player cards in a horizontal row.
@@ -647,7 +696,7 @@ public class GameUI : MonoBehaviour
 
     // Displays the round result while leaving the frozen scene visible behind it.
     public void ShowResult(
-        bool won,
+        string lossReason,
         int score,
         int highScore,
         double elapsed,
@@ -655,11 +704,12 @@ public class GameUI : MonoBehaviour
     {
         ApplyResultLayout();
 
+        string stats = $"High score: {highScore}\nSurvived: {elapsed:0.00}s | Carried: {captured}s";
+        bool won = lossReason == null;
         ShowOverlay(
-            won ? "You Win!" : "Five captures!",
-            $"Score: {score}",
-            $"High score: {highScore}\n" +
-            $"Survived: {elapsed:0.00}s | Carried: {captured}s",
+            won ? "You Win!" : "Game Over",
+            won ? $"Score: {score}" : lossReason,
+            won ? stats : $"Score: {score}\n{stats}",
             "Play Again"
         );
 
@@ -704,6 +754,7 @@ public class GameUI : MonoBehaviour
         string button)
     {
         HideAnnouncement();
+        SetRescueEffects(-1f, -1f);
 
         overlay.SetActive(true);
         hud.SetActive(false);
