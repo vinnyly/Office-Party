@@ -10,14 +10,18 @@ public class GameController : MonoBehaviour
 {
     public const int MaxPlayers = 4;
     private const string NextGameScene = "Demo 2 - Office Set 1";
+    private const double RescueWarningStart = 3.0;
+    private const double RescueShakeStart = 7.0;
+    private const double RescueDeadline = 12.0;
 
     private enum GameState
     {
         Menu,
         Playing,
         RoundTransition,
-        Defeat,
-        Victory
+        CaptureLimitReached,
+        Victory,
+        RescueTimedOut
     }
 
     [SerializeField] private BoardGrid grid;
@@ -122,6 +126,8 @@ public class GameController : MonoBehaviour
     private void OnDisable()
     {
         InputSystem.onDeviceChange -= OnInputDeviceChange;
+        if (ui != null)
+            ui.SetRescueEffects(-1f, -1f);
     }
 
     // Loads records, builds the overlay, and waits at the start menu.
@@ -424,12 +430,19 @@ public class GameController : MonoBehaviour
             return;
 
         double dt = Math.Min(Time.deltaTime, RoundTimeLeft);
+        if (boss.Captive != null)
+            dt = Math.Min(dt, RescueDeadline - holdElapsed);
         if (dt <= 0)
             return;
 
         TickMatch(dt);
         if (state != GameState.Playing)
             return;
+        if (boss.Captive != null && holdElapsed >= RescueDeadline)
+        {
+            EndMatch(GameState.RescueTimedOut);
+            return;
+        }
         if (RoundTimeLeft <= 1e-7)
         {
             if (currentRound == 1)
@@ -439,6 +452,11 @@ public class GameController : MonoBehaviour
             return;
         }
         CheckSpeedEscalation();
+        double held = boss.Captive != null ? holdElapsed : 0.0;
+        ui.SetRescueEffects(
+            (float)(held - RescueWarningStart),
+            (float)(held - RescueShakeStart)
+        );
         UpdateHud();
     }
 
@@ -486,7 +504,7 @@ public class GameController : MonoBehaviour
             boss.PickUp(touched, bossCarryController, flailingController);
             if (captureCount == CaptureLimit)
             {
-                EndMatch(GameState.Defeat);
+                EndMatch(GameState.CaptureLimitReached);
                 return;
             }
             int slot = activeSlotIndices[activePlayers.IndexOf(touched)] + 1;
@@ -561,6 +579,7 @@ public class GameController : MonoBehaviour
         transitionTimer = 0;
         nightmarePrepared = false;
 
+        ui.SetRescueEffects(-1f, -1f);
         ui.ShowAnnouncement("Round Complete!", GameUI.RoundCompleteBannerColor, 0f);
 
         UpdateHud();
@@ -782,7 +801,12 @@ public class GameController : MonoBehaviour
         bool saved = saves.Save(out saveError);
 
         ui.ShowResult(
-            outcome == GameState.Victory,
+            outcome switch
+            {
+                GameState.CaptureLimitReached => "You got caught too many times!",
+                GameState.RescueTimedOut => "Your buddy got caught!",
+                _ => null
+            },
             finalScore,
             saves.Data.highScore,
             totalElapsed,
@@ -848,7 +872,7 @@ public class GameController : MonoBehaviour
         ui.ShowMenu(
             saves.Data.highScore,
             "Choose controls for at least two players. Touch the carrying boss to rescue.\n" +
-            "Survive Nightmare to win. Five captures end the game.",
+            $"Survive Nightmare to win. You lose after five captures or if the boss holds someone for {RescueDeadline} seconds.",
             slots
         );
 

@@ -1,5 +1,7 @@
 using System.Collections;
+using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -36,6 +38,7 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
     private double startedAt;
     private double shakeStartedAt;
     private bool shaking;
+    private TextMeshProUGUI skipPrompt;
 
     private IEnumerator Start()
     {
@@ -47,6 +50,7 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
         activeCamera = shots[0];
         menuCamera.gameObject.SetActive(false);
         mainMenu.SetActive(false);
+        skipPrompt = CreateSkipPrompt();
         startButton.onClick.AddListener(StartGame);
 
         soundtrack = CreateLoopingSource(birdsChirping, 0.68f);
@@ -85,13 +89,46 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
         activeCamera.cullingMask = 0;
         activeCamera.clearFlags = CameraClearFlags.SolidColor;
         activeCamera.backgroundColor = Color.black;
-        soundtrack.Stop();
-        reaction.Stop();
-        shaking = false;
-        head.localRotation = restingHeadRotation;
-        bossAnimation.Destroy();
+        StopCutsceneEffects();
 
         yield return CutAt(17.5);
+        ShowMainMenu();
+    }
+
+    private TextMeshProUGUI CreateSkipPrompt()
+    {
+        var label = new GameObject("Skip Prompt", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+        RectTransform rect = label.rectTransform;
+        rect.SetParent(mainMenu.transform.parent, false);
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1f, 0f);
+        rect.anchoredPosition = new Vector2(-24f, 18f);
+        rect.sizeDelta = new Vector2(200f, 40f);
+        label.font = TMP_Settings.defaultFontAsset;
+        label.text = "Click to skip";
+        label.fontSize = 24f;
+        label.alignment = TextAlignmentOptions.BottomRight;
+        label.outlineColor = Color.black;
+        label.outlineWidth = 0.18f;
+        label.raycastTarget = false;
+        return label;
+    }
+
+    private void StopCutsceneEffects()
+    {
+        soundtrack.Stop();
+        reaction.Stop();
+        if (shaking)
+        {
+            shaking = false;
+            head.localRotation = restingHeadRotation;
+        }
+        if (bossAnimation.IsValid())
+            bossAnimation.Destroy();
+    }
+
+    private void ShowMainMenu()
+    {
+        skipPrompt.gameObject.SetActive(false);
         CutTo(menuCamera);
         mainMenu.SetActive(true);
         Cursor.visible = true;
@@ -124,12 +161,33 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
 
     private void LateUpdate()
     {
+        // Read the skip after UI input processing so this press cannot also activate Start.
+        if (activeCamera != menuCamera && SkipPressed())
+        {
+            StopAllCoroutines();
+            StopCutsceneEffects();
+            ShowMainMenu();
+            return;
+        }
         if (!shaking) return;
 
         float seconds = (float)(Time.timeAsDouble - shakeStartedAt);
         float yaw = 2f * Mathf.Sin(seconds * 11f * 2f * Mathf.PI);
         Vector3 vertical = head.parent.InverseTransformDirection(Vector3.up);
         head.localRotation = Quaternion.AngleAxis(yaw, vertical) * restingHeadRotation;
+    }
+
+    private static bool SkipPressed()
+    {
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard != null)
+        {
+            foreach (var key in keyboard.allKeys)
+                if (key.wasPressedThisFrame) return true;
+        }
+        Mouse mouse = Mouse.current;
+        return mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame ||
+            mouse.middleButton.wasPressedThisFrame || mouse.backButton.wasPressedThisFrame || mouse.forwardButton.wasPressedThisFrame);
     }
 
     private void StartGame()
