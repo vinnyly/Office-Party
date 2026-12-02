@@ -10,9 +10,9 @@ public class GameController : MonoBehaviour
 {
     public const int MaxPlayers = 4;
     private const string NextGameScene = "Demo 2 - Office Set 1";
-    private const double RescueWarningStart = 4.0;
-    private const double RescueShakeStart = 6.0;
-    private const double RescueDeadline = RescueShakeStart + 4.0;
+    private const double RescueWarningStart = 3.0;
+    private const double RescueShakeStart = 7.0;
+    private const double RescueDeadline = 12.0;
 
     private enum GameState
     {
