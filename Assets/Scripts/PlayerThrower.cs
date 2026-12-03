@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 public class PlayerThrower : MonoBehaviour
 {
@@ -25,6 +27,15 @@ public class PlayerThrower : MonoBehaviour
     public float maxPitch = 45f;
     public Transform cameraTransform;
 
+    [Header("Over-the-Shoulder Camera Orbit")]
+    public bool enableCameraOrbit = true;
+    public Vector3 cameraPivotOffset = new Vector3(0.52f, 1.72f, 0f);
+    public float cameraDistance = 1.95f;
+    public float cameraYawOffset = -4f;
+    public float minCameraFOV = 58f;
+    public float maxCameraNearClip = 0.08f;
+    public float cameraCollisionRadius = 0.14f;
+
     [Header("Animation")]
     public Animator animator;
 
@@ -43,6 +54,11 @@ public class PlayerThrower : MonoBehaviour
     public float paperScaleInHand = 5f;
     public float throwForce = 9f;
     public float upwardArc = 0f;
+
+    [Header("Paper Charge Cooldown")]
+    public int maxPaperCharges = 3;
+    public float chargeReloadTime = 2.5f;
+    public bool requireMovementToReload = true;
 
     [Header("Wind Resistance (Slows After Delay)")]
     public float slowdownDelay = 1.4f;
@@ -71,16 +87,37 @@ public class PlayerThrower : MonoBehaviour
     private bool prevRightTriggerHeld;
     private bool prevLeftTriggerHeld;
 
+    private int currentCharges;
+    private float reloadTimer;
+    private float emptyFlashTimer;
+    private float noAmmoPopupTimer;
+    private bool isActuallyMoving;
+
+    private GameObject chargeCardObj;
+    private Image chargeAccentBar;
+    private TMP_Text chargeHeaderText;
+    private TMP_Text chargeStatusText;
+    private GameObject noAmmoPopupObj;
+    private TMP_Text noAmmoPopupText;
+    private readonly List<RectTransform> chargeFillRects = new List<RectTransform>();
+    private readonly List<Image> chargeFillImages = new List<Image>();
+
     public bool IsHoldingPaper => heldPaperRb != null;
     public bool IsMoving { get; private set; }
     public bool IsGamepadConnected => GetAssignedGamepad() != null;
     public string ConnectedGamepadName => GetAssignedGamepad()?.displayName ?? "Waiting for RemoteGamepad...";
+    public int CurrentPaperCharges => currentCharges;
+    public int MaxPaperCharges => Mathf.Max(1, maxPaperCharges);
+    public float NextChargeReloadRemaining => (currentCharges >= MaxPaperCharges) ? 0f : Mathf.Max(0f, chargeReloadTime - reloadTimer);
 
     private readonly List<Transform> guideDots = new List<Transform>();
     private readonly List<PaperFlightTracker> activeFlights = new List<PaperFlightTracker>();
 
     private void Awake()
     {
+        currentCharges = MaxPaperCharges;
+        reloadTimer = 0f;
+
         controller = GetComponent<CharacterController>();
         if (cameraTransform == null)
         {
@@ -88,8 +125,15 @@ public class PlayerThrower : MonoBehaviour
             if (cam != null) cameraTransform = cam.transform;
             else if (Camera.main != null && playerIndex == 0) cameraTransform = Camera.main.transform;
         }
+        InitializeCameraRig();
+
         if (animator == null)
             animator = GetComponentInChildren<Animator>();
+
+        // Prevent character head/body from disappearing when near camera edges
+        SkinnedMeshRenderer[] skinnedRenderers = GetComponentsInChildren<SkinnedMeshRenderer>(true);
+        for (int i = 0; i < skinnedRenderers.Length; i++)
+            skinnedRenderers[i].updateWhenOffscreen = true;
 
         if (binTarget == null)
         {
@@ -112,6 +156,11 @@ public class PlayerThrower : MonoBehaviour
     {
         if (controlMode == ControlMode.KeyboardMouse)
             LockCursor(false);
+
+        if (chargeCardObj != null)
+            chargeCardObj.SetActive(false);
+        if (noAmmoPopupObj != null)
+            noAmmoPopupObj.SetActive(false);
     }
 
     private void OnDestroy()
@@ -122,17 +171,32 @@ public class PlayerThrower : MonoBehaviour
                 Destroy(guideDots[i].gameObject);
         }
         guideDots.Clear();
+
+        if (chargeCardObj != null)
+            Destroy(chargeCardObj);
+        if (noAmmoPopupObj != null)
+            Destroy(noAmmoPopupObj);
     }
 
     private void Update()
     {
-        if (Time.timeScale == 0f) return;
+        if (Time.timeScale == 0f)
+        {
+            if (chargeCardObj != null && chargeCardObj.activeSelf)
+                chargeCardObj.SetActive(false);
+            if (noAmmoPopupObj != null && noAmmoPopupObj.activeSelf)
+                noAmmoPopupObj.SetActive(false);
+            return;
+        }
 
         if (controlMode == ControlMode.KeyboardMouse)
             HandleCursorLock();
 
         HandleLookAndMove();
         HandleActions();
+
+        UpdateChargeReload();
+        UpdateChargeHUD();
 
         UpdateGuideDots();
         UpdateActiveFlights();
@@ -254,9 +318,10 @@ public class PlayerThrower : MonoBehaviour
         }
 
         transform.Rotate(Vector3.up * lookX);
-        pitch = Mathf.Clamp(pitch - lookY, minPitch, maxPitch);
-        if (cameraTransform != null)
-            cameraTransform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        float effectiveMinPitch = Mathf.Min(minPitch, -28f);
+        float effectiveMaxPitch = Mathf.Max(maxPitch, 35f);
+        pitch = Mathf.Clamp(pitch - lookY, effectiveMinPitch, effectiveMaxPitch);
+        UpdateCameraRigTransform();
 
         Vector2 inputDir = new Vector2(h, v);
         IsMoving = inputDir.sqrMagnitude > 0.01f;
@@ -286,7 +351,85 @@ public class PlayerThrower : MonoBehaviour
             verticalVelocity += gravity * Time.deltaTime;
 
         move.y = verticalVelocity;
+        Vector3 beforePos = transform.position;
         controller.Move(move * Time.deltaTime);
+        Vector3 horizDelta = transform.position - beforePos;
+        horizDelta.y = 0f;
+        isActuallyMoving = IsMoving && (Time.deltaTime > 0f) && (horizDelta.magnitude / Time.deltaTime > 0.35f);
+    }
+
+    private void InitializeCameraRig()
+    {
+        if (cameraTransform == null) return;
+
+        Camera cam = cameraTransform.GetComponent<Camera>();
+        if (cam != null)
+        {
+            if (cam.nearClipPlane > maxCameraNearClip)
+                cam.nearClipPlane = Mathf.Max(0.03f, maxCameraNearClip);
+            if (cam.fieldOfView < minCameraFOV)
+                cam.fieldOfView = minCameraFOV;
+        }
+
+        float initPitch = cameraTransform.localEulerAngles.x;
+        if (initPitch > 180f) initPitch -= 360f;
+        pitch = Mathf.Clamp(initPitch, Mathf.Min(minPitch, -28f), Mathf.Max(maxPitch, 35f));
+
+        UpdateCameraRigTransform();
+    }
+
+    private void UpdateCameraRigTransform()
+    {
+        if (cameraTransform == null) return;
+
+        if (!enableCameraOrbit)
+        {
+            cameraTransform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            return;
+        }
+
+        Quaternion localRot = Quaternion.Euler(pitch, cameraYawOffset, 0f);
+        Vector3 desiredLocalPos = cameraPivotOffset + localRot * new Vector3(0f, 0f, -Mathf.Max(0.6f, cameraDistance));
+        desiredLocalPos.y = Mathf.Max(0.55f, desiredLocalPos.y);
+
+        Vector3 pivotWorld = transform.TransformPoint(cameraPivotOffset);
+        Vector3 desiredWorld = transform.TransformPoint(desiredLocalPos);
+        Vector3 toCam = desiredWorld - pivotWorld;
+        float dist = toCam.magnitude;
+
+        if (dist > 0.01f)
+        {
+            Vector3 dir = toCam / dist;
+            RaycastHit[] hits = Physics.SphereCastAll(
+                pivotWorld,
+                Mathf.Max(0.05f, cameraCollisionRadius),
+                dir,
+                dist,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore
+            );
+
+            float closestDist = dist;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Transform hitTf = hits[i].transform;
+                if (hitTf == transform || hitTf.IsChildOf(transform)) continue;
+                if (hits[i].collider.CompareTag("Paper")) continue;
+                if (hits[i].distance < closestDist)
+                    closestDist = hits[i].distance;
+            }
+
+            if (closestDist < dist)
+                cameraTransform.position = pivotWorld + dir * Mathf.Max(0.45f, closestDist - 0.05f);
+            else
+                cameraTransform.position = desiredWorld;
+        }
+        else
+        {
+            cameraTransform.position = desiredWorld;
+        }
+
+        cameraTransform.localRotation = localRot;
     }
 
     private void HandleActions()
@@ -335,7 +478,17 @@ public class PlayerThrower : MonoBehaviour
             isBinAiming = !isBinAiming;
 
         if (grabPressed && heldPaperRb == null)
-            SpawnPaperInHand();
+        {
+            if (currentCharges > 0)
+            {
+                SpawnPaperInHand();
+            }
+            else
+            {
+                emptyFlashTimer = 0.55f;
+                noAmmoPopupTimer = 1.4f;
+            }
+        }
 
         if (throwPressed && heldPaperRb != null)
             ThrowHeldPaper();
@@ -408,6 +561,333 @@ public class PlayerThrower : MonoBehaviour
 
         heldPaperRb = null;
         SetGuideDotsVisible(false);
+        currentCharges = Mathf.Max(0, currentCharges - 1);
+    }
+
+    private void UpdateChargeReload()
+    {
+        if (emptyFlashTimer > 0f)
+            emptyFlashTimer = Mathf.Max(0f, emptyFlashTimer - Time.deltaTime);
+
+        if (noAmmoPopupTimer > 0f)
+            noAmmoPopupTimer = Mathf.Max(0f, noAmmoPopupTimer - Time.deltaTime);
+
+        int max = MaxPaperCharges;
+        if (currentCharges >= max)
+        {
+            currentCharges = max;
+            reloadTimer = 0f;
+            noAmmoPopupTimer = 0f;
+            return;
+        }
+
+        if (requireMovementToReload && !isActuallyMoving)
+            return;
+
+        float reloadDuration = Mathf.Max(0.1f, chargeReloadTime);
+        reloadTimer += Time.deltaTime;
+        while (reloadTimer >= reloadDuration && currentCharges < max)
+        {
+            reloadTimer -= reloadDuration;
+            currentCharges++;
+        }
+
+        if (currentCharges >= max)
+            reloadTimer = 0f;
+    }
+
+    private bool IsMultiplayerUI()
+    {
+        if (GameModeManager.IsMultiplayer || playerIndex > 0)
+            return true;
+
+        return FindObjectsByType<PlayerThrower>(FindObjectsSortMode.None).Length > 1;
+    }
+
+    private void EnsureChargeHUD()
+    {
+        if (chargeCardObj != null) return;
+
+        Canvas canvas = FindFirstObjectByType<Canvas>();
+        if (canvas == null) return;
+
+        TMP_FontAsset sharedFont = null;
+        TMP_Text existingTmp = FindFirstObjectByType<TMP_Text>();
+        if (existingTmp != null)
+            sharedFont = existingTmp.font;
+
+        bool isMultiplayer = IsMultiplayerUI();
+        bool isRightSide = isMultiplayer && playerIndex > 0;
+
+        chargeCardObj = new GameObject(isMultiplayer ? $"PaperCharges_P{playerIndex + 1}" : "PaperCharges_Solo");
+        chargeCardObj.transform.SetParent(canvas.transform, false);
+        chargeCardObj.transform.SetAsFirstSibling();
+
+        RectTransform cardRect = chargeCardObj.AddComponent<RectTransform>();
+        if (isRightSide)
+        {
+            cardRect.anchorMin = new Vector2(1f, 0f);
+            cardRect.anchorMax = new Vector2(1f, 0f);
+            cardRect.pivot = new Vector2(1f, 0f);
+            cardRect.anchoredPosition = new Vector2(-18f, 56f);
+        }
+        else
+        {
+            cardRect.anchorMin = new Vector2(0f, 0f);
+            cardRect.anchorMax = new Vector2(0f, 0f);
+            cardRect.pivot = new Vector2(0f, 0f);
+            cardRect.anchoredPosition = isMultiplayer ? new Vector2(18f, 56f) : new Vector2(24f, 20f);
+        }
+        cardRect.sizeDelta = new Vector2(304f, 58f);
+
+        Image cardBg = chargeCardObj.AddComponent<Image>();
+        cardBg.color = new Color(0.08f, 0.10f, 0.15f, 0.88f);
+
+        Outline cardOutline = chargeCardObj.AddComponent<Outline>();
+        cardOutline.effectColor = new Color(1f, 1f, 1f, 0.14f);
+        cardOutline.effectDistance = new Vector2(1f, -1f);
+
+        // Side accent stripe
+        GameObject stripeObj = new GameObject("AccentStripe");
+        stripeObj.transform.SetParent(chargeCardObj.transform, false);
+        RectTransform stripeRect = stripeObj.AddComponent<RectTransform>();
+        stripeRect.anchorMin = isRightSide ? new Vector2(1f, 0f) : new Vector2(0f, 0f);
+        stripeRect.anchorMax = isRightSide ? new Vector2(1f, 1f) : new Vector2(0f, 1f);
+        stripeRect.pivot = isRightSide ? new Vector2(1f, 0.5f) : new Vector2(0f, 0.5f);
+        stripeRect.anchoredPosition = Vector2.zero;
+        stripeRect.sizeDelta = new Vector2(5f, 0f);
+        chargeAccentBar = stripeObj.AddComponent<Image>();
+        chargeAccentBar.color = new Color(0.96f, 0.65f, 0.12f, 1f);
+
+        // Top-left label ("PAPER" or "P1 PAPER" / "P2 PAPER")
+        string headerLabel = isMultiplayer ? $"P{playerIndex + 1} PAPER" : "PAPER";
+        chargeHeaderText = CreateChargeTMP(
+            chargeCardObj.transform,
+            "HeaderLabel",
+            headerLabel,
+            sharedFont,
+            new Vector2(0f, 0.50f),
+            new Vector2(0.36f, 0.94f),
+            new Vector2(12f, 0f),
+            new Vector2(0f, -2f),
+            14f,
+            TextAlignmentOptions.Left,
+            Color.white
+        );
+
+        // Top-right count / reload prompt
+        chargeStatusText = CreateChargeTMP(
+            chargeCardObj.transform,
+            "StatusLabel",
+            "3 / 3",
+            sharedFont,
+            new Vector2(0.33f, 0.50f),
+            new Vector2(1f, 0.94f),
+            new Vector2(0f, 0f),
+            new Vector2(-12f, -2f),
+            12f,
+            TextAlignmentOptions.Right,
+            new Color(0.96f, 0.65f, 0.12f, 1f)
+        );
+        chargeStatusText.textWrappingMode = TextWrappingModes.NoWrap;
+
+        // Bottom row: segmented charge pips
+        GameObject pipsRow = new GameObject("ChargePips");
+        pipsRow.transform.SetParent(chargeCardObj.transform, false);
+        RectTransform rowRect = pipsRow.AddComponent<RectTransform>();
+        rowRect.anchorMin = new Vector2(0f, 0.14f);
+        rowRect.anchorMax = new Vector2(1f, 0.44f);
+        rowRect.offsetMin = new Vector2(12f, 0f);
+        rowRect.offsetMax = new Vector2(-12f, 0f);
+
+        chargeFillRects.Clear();
+        chargeFillImages.Clear();
+
+        int max = MaxPaperCharges;
+        float gap = 0.03f;
+        float segWidth = (1f - gap * (max - 1)) / max;
+
+        for (int i = 0; i < max; i++)
+        {
+            float minX = i * (segWidth + gap);
+            float maxX = minX + segWidth;
+
+            GameObject slot = new GameObject($"ChargeSlot_{i}");
+            slot.transform.SetParent(pipsRow.transform, false);
+            RectTransform slotRect = slot.AddComponent<RectTransform>();
+            slotRect.anchorMin = new Vector2(minX, 0f);
+            slotRect.anchorMax = new Vector2(maxX, 1f);
+            slotRect.offsetMin = Vector2.zero;
+            slotRect.offsetMax = Vector2.zero;
+            slot.AddComponent<Image>().color = new Color(1f, 1f, 1f, 0.14f);
+
+            GameObject fill = new GameObject("Fill");
+            fill.transform.SetParent(slot.transform, false);
+            RectTransform fillRect = fill.AddComponent<RectTransform>();
+            fillRect.anchorMin = Vector2.zero;
+            fillRect.anchorMax = Vector2.one;
+            fillRect.offsetMin = Vector2.zero;
+            fillRect.offsetMax = Vector2.zero;
+
+            Image fillImg = fill.AddComponent<Image>();
+            fillImg.color = new Color(0.96f, 0.65f, 0.12f, 1f);
+
+            chargeFillRects.Add(fillRect);
+            chargeFillImages.Add(fillImg);
+        }
+
+        // Floating pop-up warning when pressing Grab with 0 paper
+        noAmmoPopupObj = new GameObject(isMultiplayer ? $"NoPaperPopup_P{playerIndex + 1}" : "NoPaperPopup_Solo");
+        noAmmoPopupObj.transform.SetParent(canvas.transform, false);
+        noAmmoPopupObj.transform.SetAsFirstSibling();
+
+        RectTransform popRect = noAmmoPopupObj.AddComponent<RectTransform>();
+        float anchorX = isMultiplayer ? (isRightSide ? 0.75f : 0.25f) : 0.5f;
+        popRect.anchorMin = new Vector2(anchorX, 0.5f);
+        popRect.anchorMax = new Vector2(anchorX, 0.5f);
+        popRect.pivot = new Vector2(0.5f, 0.5f);
+        popRect.anchoredPosition = new Vector2(0f, -95f);
+        popRect.sizeDelta = new Vector2(360f, 44f);
+
+        Image popBg = noAmmoPopupObj.AddComponent<Image>();
+        popBg.color = new Color(0.72f, 0.10f, 0.10f, 0.92f);
+
+        Outline popOutline = noAmmoPopupObj.AddComponent<Outline>();
+        popOutline.effectColor = new Color(1f, 0.78f, 0.2f, 0.85f);
+        popOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+        noAmmoPopupText = CreateChargeTMP(
+            noAmmoPopupObj.transform,
+            "WarningLabel",
+            "OUT OF PAPER! MOVE TO RELOAD",
+            sharedFont,
+            Vector2.zero,
+            Vector2.one,
+            new Vector2(12f, 4f),
+            new Vector2(-12f, -4f),
+            18f,
+            TextAlignmentOptions.Center,
+            Color.white
+        );
+
+        noAmmoPopupObj.SetActive(false);
+    }
+
+    private TMP_Text CreateChargeTMP(
+        Transform parent,
+        string objName,
+        string initialText,
+        TMP_FontAsset font,
+        Vector2 anchorMin,
+        Vector2 anchorMax,
+        Vector2 offsetMin,
+        Vector2 offsetMax,
+        float fontSize,
+        TextAlignmentOptions alignment,
+        Color color)
+    {
+        GameObject go = new GameObject(objName);
+        go.transform.SetParent(parent, false);
+        RectTransform rt = go.AddComponent<RectTransform>();
+        rt.anchorMin = anchorMin;
+        rt.anchorMax = anchorMax;
+        rt.offsetMin = offsetMin;
+        rt.offsetMax = offsetMax;
+
+        TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+        if (font != null) tmp.font = font;
+        tmp.text = initialText;
+        tmp.fontSize = fontSize;
+        tmp.fontStyle = FontStyles.Bold;
+        tmp.alignment = alignment;
+        tmp.color = color;
+        return tmp;
+    }
+
+    private void UpdateChargeHUD()
+    {
+        EnsureChargeHUD();
+        if (chargeCardObj == null) return;
+
+        if (!chargeCardObj.activeSelf)
+            chargeCardObj.SetActive(true);
+
+        int max = MaxPaperCharges;
+        float reloadDuration = Mathf.Max(0.1f, chargeReloadTime);
+        float reloadProgress = Mathf.Clamp01(reloadTimer / reloadDuration);
+        float remaining = NextChargeReloadRemaining;
+        bool pausedByStanding = requireMovementToReload && !isActuallyMoving;
+
+        Color goldColor = new Color(0.96f, 0.65f, 0.12f, 1f);
+        Color reloadColor = new Color(0.35f, 0.78f, 1f, 1f);
+        Color pausedColor = new Color(1f, 0.58f, 0.22f, 1f);
+        Color emptyColor = new Color(1f, 0.30f, 0.28f, 1f);
+
+        bool flashingEmpty = emptyFlashTimer > 0f && currentCharges == 0;
+
+        if (chargeAccentBar != null)
+            chargeAccentBar.color = flashingEmpty || currentCharges == 0 ? emptyColor : (pausedByStanding && currentCharges < max ? pausedColor : goldColor);
+
+        if (chargeStatusText != null)
+        {
+            if (currentCharges >= max)
+            {
+                chargeStatusText.text = $"{currentCharges} / {max}";
+                chargeStatusText.color = goldColor;
+            }
+            else if (pausedByStanding)
+            {
+                chargeStatusText.text = $"{currentCharges}/{max} • MOVE TO RELOAD";
+                chargeStatusText.color = currentCharges == 0 ? emptyColor : pausedColor;
+            }
+            else if (currentCharges == 0)
+            {
+                chargeStatusText.text = $"RELOADING {remaining:0.0}s";
+                chargeStatusText.color = reloadColor;
+            }
+            else
+            {
+                chargeStatusText.text = $"{currentCharges}/{max}  (+{remaining:0.0}s)";
+                chargeStatusText.color = Color.white;
+            }
+        }
+
+        for (int i = 0; i < chargeFillRects.Count; i++)
+        {
+            RectTransform fillRect = chargeFillRects[i];
+            Image fillImg = chargeFillImages[i];
+            if (fillRect == null || fillImg == null) continue;
+
+            if (i < currentCharges)
+            {
+                fillRect.anchorMax = Vector2.one;
+                fillImg.color = goldColor;
+            }
+            else if (i == currentCharges)
+            {
+                fillRect.anchorMax = new Vector2(reloadProgress, 1f);
+                fillImg.color = flashingEmpty ? emptyColor : (pausedByStanding ? pausedColor : reloadColor);
+            }
+            else
+            {
+                fillRect.anchorMax = new Vector2(0f, 1f);
+                fillImg.color = goldColor;
+            }
+        }
+
+        if (noAmmoPopupObj != null)
+        {
+            bool showPopup = noAmmoPopupTimer > 0f && currentCharges == 0;
+            if (noAmmoPopupObj.activeSelf != showPopup)
+                noAmmoPopupObj.SetActive(showPopup);
+
+            if (showPopup && noAmmoPopupText != null)
+            {
+                noAmmoPopupText.text = pausedByStanding
+                    ? "OUT OF PAPER! MOVE TO RELOAD!"
+                    : $"RELOADING PAPER... {remaining:0.0}s";
+            }
+        }
     }
 
     private bool ShouldAssistBin(Vector3 origin, Vector3 lookDir, out Vector3 targetPos)
