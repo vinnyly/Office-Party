@@ -1,9 +1,7 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.SceneManagement;
 
 [DisallowMultipleComponent]
 public class GameController : MonoBehaviour
@@ -16,7 +14,7 @@ public class GameController : MonoBehaviour
 
     private enum GameState
     {
-        Menu,
+        Starting,
         Playing,
         RoundTransition,
         CaptureLimitReached,
@@ -37,6 +35,11 @@ public class GameController : MonoBehaviour
     [SerializeField] private AudioSource minigameMusic;
     [SerializeField, Min(0f)] private float musicFadeOutSeconds = 1.25f;
     private bool loadingNextGame;
+    private bool paused;
+    private float timeScaleBeforePause;
+    private CursorLockMode cursorLockBeforePause;
+    private bool cursorVisibleBeforePause;
+    private bool musicWasPlaying;
 
     [Header("Round & Speed Progression")]
     [SerializeField, Min(1f)]
@@ -109,9 +112,10 @@ public class GameController : MonoBehaviour
     private double stunRemaining;
 
     private string CurrentRoundName =>
-        currentRound == 1 ? "Round 1" : "Nightmare Round";
+        currentRound == 1 ? "Round 1" : "Round 2";
 
     private double RoundTimeLeft => Math.Max(0, currentRoundDuration - roundElapsed);
+    private bool IsRoundActive => state == GameState.Playing || state == GameState.RoundTransition;
 
     private void OnEnable()
     {
@@ -120,24 +124,23 @@ public class GameController : MonoBehaviour
         Application.targetFrameRate = 240;
 
         InputSystem.pollingFrequency = 500f;
-        InputSystem.onDeviceChange += OnInputDeviceChange;
     }
 
     private void OnDisable()
     {
-        InputSystem.onDeviceChange -= OnInputDeviceChange;
+        if (paused)
+            SetPaused(false);
         if (ui != null)
             ui.SetRescueEffects(-1f, -1f);
     }
 
-    // Loads records, builds the overlay, and waits at the start menu.
     private void Start()
     {
-        state = GameState.Menu;
-
-        for (int i = 0; i < MaxPlayers; i++)
+        state = GameState.Starting;
+        if (!PlayerSelectionSession.CopyTo(slots))
         {
-            slots[i].Clear();
+            ShowMenu();
+            return;
         }
 
         ui = GetComponent<GameUI>();
@@ -157,100 +160,7 @@ public class GameController : MonoBehaviour
 
         Debug.Log("Save file: " + saves.SavePath, this);
 
-        recordsLoaded = saves.Load(out saveError);
-
-        ShowMenu();
-
-        if (recordsLoaded)
-        {
-            PreparePreviewActors(saves.Data.nextBossSeed);
-        }
-    }
-
-    // Positions scene actors behind the menu before any slots are chosen.
-    private void PreparePreviewActors(int seed)
-    {
-        if (grid == null || boss == null || grid.cellSize <= 0f)
-            return;
-
-        if (players != null)
-        {
-            foreach (PlayerMovement player in players)
-            {
-                if (player != null)
-                {
-                    player.Initialize(grid);
-                }
-            }
-        }
-
-        if (boss.isActiveAndEnabled)
-        {
-            boss.Initialize(grid, players ?? Array.Empty<PlayerMovement>(), seed);
-        }
-    }
-
-    // Assigns WASD to a slot, resetting any previous WASD slot back to unselected.
-    public void SelectWasd(int slotIndex)
-    {
-        if (state != GameState.Menu || !IsValidSlot(slotIndex))
-            return;
-
-        if (slots[slotIndex].mode == PlayerControlMode.Wasd)
-        {
-            slots[slotIndex].Clear();
-        }
-        else
-        {
-            ClearModeFromAllSlots(PlayerControlMode.Wasd);
-            slots[slotIndex].Clear();
-            slots[slotIndex].mode = PlayerControlMode.Wasd;
-        }
-
-        ui.UpdatePlayerSlots(slots);
-        ui.SetStatus("");
-    }
-
-    // Assigns Arrow Keys to a slot, resetting any previous Arrow Keys slot back to unselected.
-    public void SelectArrows(int slotIndex)
-    {
-        if (state != GameState.Menu || !IsValidSlot(slotIndex))
-            return;
-
-        if (slots[slotIndex].mode == PlayerControlMode.Arrows)
-        {
-            slots[slotIndex].Clear();
-        }
-        else
-        {
-            ClearModeFromAllSlots(PlayerControlMode.Arrows);
-            slots[slotIndex].Clear();
-            slots[slotIndex].mode = PlayerControlMode.Arrows;
-        }
-
-        ui.UpdatePlayerSlots(slots);
-        ui.SetStatus("");
-    }
-
-    // Starts waiting for a remote XInputController gamepad, or cancels/disconnects if already set.
-    public void SelectPhone(int slotIndex)
-    {
-        if (state != GameState.Menu || !IsValidSlot(slotIndex))
-            return;
-
-        if (slots[slotIndex].mode == PlayerControlMode.WaitingForGamepad ||
-            slots[slotIndex].mode == PlayerControlMode.RemoteGamepad)
-        {
-            slots[slotIndex].Clear();
-        }
-        else
-        {
-            slots[slotIndex].Clear();
-            slots[slotIndex].mode = PlayerControlMode.WaitingForGamepad;
-        }
-
-        ui.UpdatePlayerSlots(slots);
-        ui.SetStatus("");
+        ui.ShowInstructions(Play);
     }
 
     // Checks scene references and configures only the selected players for Round 1.
@@ -271,7 +181,7 @@ public class GameController : MonoBehaviour
         int ready = Array.FindAll(slots, slot => slot.IsReady).Length;
         if (ready < MinimumPlayers)
         {
-            ui.SetStatus("Select at least two players to start.");
+            ShowMenu();
             return false;
         }
 
@@ -302,12 +212,9 @@ public class GameController : MonoBehaviour
                 return false;
             }
 
-            if (slots[i].mode == PlayerControlMode.RemoteGamepad &&
-                InputSystem.GetDeviceById(slots[i].gamepadDeviceId) as Gamepad == null)
+            if (!slots[i].IsDeviceAvailable)
             {
-                slots[i].Clear();
-                ui.UpdatePlayerSlots(slots);
-                ShowError($"Player {i + 1}'s controller disconnected.");
+                ShowMenu();
                 return false;
             }
 
@@ -411,14 +318,19 @@ public class GameController : MonoBehaviour
         currentRoundDuration = (maxSpeedUps + 1) * runSpeedInterval;
     }
 
-    // Handles menu pairing, round transitions, or active gameplay ticks.
+    // Advances round transitions and active gameplay.
     private void Update()
     {
-        if (state == GameState.Menu)
+        if (loadingNextGame || SceneLoadTransition.IsActive) return;
+
+        if (IsRoundActive && Keyboard.current?.escapeKey.wasPressedThisFrame == true)
         {
-            PollWaitingGamepadSlots();
+            SetPaused(!paused);
             return;
         }
+
+        if (paused)
+            return;
 
         if (state == GameState.RoundTransition)
         {
@@ -465,10 +377,24 @@ public class GameController : MonoBehaviour
         Vector3 previousBoss = boss.transform.position;
         bool carrying = boss.Captive != null;
         bool seen = !carrying && boss.CanSeeAnyPlayer();
+        Vector2Int? blockedCell = carrying || stunRemaining > 0 ? grid.WorldToCell(previousBoss) : null;
+        PlayerMovement bumpRescuer = null;
+        Vector2Int bumpDirection = Vector2Int.zero;
         for (int i = 0; i < activePlayers.Count; i++)
         {
             previousPlayers[i] = activePlayers[i].Position;
-            activePlayers[i].Tick((float)dt);
+            Vector2Int bump = activePlayers[i].Tick((float)dt, blockedCell);
+            if (carrying && bumpRescuer == null && bump != Vector2Int.zero)
+            {
+                bumpRescuer = activePlayers[i];
+                bumpDirection = bump;
+            }
+        }
+        if (bumpRescuer != null)
+        {
+            AccountTime(dt, true, false);
+            CompleteRescue(bumpRescuer, new Vector3(bumpDirection.x, 0f, bumpDirection.y));
+            return;
         }
 
         double stunned = Math.Min(stunRemaining, dt);
@@ -500,6 +426,7 @@ public class GameController : MonoBehaviour
         if (!carrying)
         {
             captureCount++;
+            ui.ShowCapture(captureCount);
             holdElapsed = 0;
             boss.PickUp(touched, bossCarryController, flailingController);
             if (captureCount == CaptureLimit)
@@ -507,8 +434,6 @@ public class GameController : MonoBehaviour
                 EndMatch(GameState.CaptureLimitReached);
                 return;
             }
-            int slot = activeSlotIndices[activePlayers.IndexOf(touched)] + 1;
-            ui.ShowAnnouncement($"P{slot} captured! Touch the boss to rescue.", GameUI.SpeedUpBannerColor);
             // Another player can make contact later in the very same frame.
             double rescue = FindContact(previousBoss, contact, out touched);
             if (touched == null)
@@ -520,11 +445,22 @@ public class GameController : MonoBehaviour
             contact = rescue;
         }
 
-        boss.Release();
+        // A fast rescuer can cross the boss before the frame ends. Use the side at first contact.
+        Vector3 rescuerStart = previousPlayers[activePlayers.IndexOf(touched)];
+        Vector3 away = Vector3.Lerp(previousBoss - rescuerStart,
+            boss.transform.position - touched.Position, (float)contact);
+        if (Mathf.Approximately(away.x, 0f) && Mathf.Approximately(away.z, 0f))
+            away = (touched.Position - rescuerStart) - (boss.transform.position - previousBoss);
+        CompleteRescue(touched, away);
+        AccountTime(movingTime * (1 - contact), false, false);
+    }
+
+    private void CompleteRescue(PlayerMovement rescuer, Vector3 away)
+    {
+        boss.Rescue(rescuer, away);
         stunRemaining = 3.0;
         boss.SetStunRemaining(stunRemaining);
-        ui.ShowAnnouncement("Rescued! Boss stunned", GameUI.RoundCompleteBannerColor, 2f);
-        AccountTime(movingTime * (1 - contact), false, false);
+        ui.ShowNiceSave(boss.CarryAnchor);
     }
 
     private void AccountTime(double seconds, bool carrying, bool seen)
@@ -550,7 +486,7 @@ public class GameController : MonoBehaviour
         score = (int)Math.Clamp(score + change, 0L, int.MaxValue);
     }
 
-    // Increases the boss's speed by speedIncrement every 14 seconds and shows the top banner.
+    // Increases the boss's speed and plays the central speed-up animation.
     private void CheckSpeedEscalation()
     {
         int expectedSpeedUps = Math.Min(
@@ -564,11 +500,7 @@ public class GameController : MonoBehaviour
             boss.SetSpeed(boss.CurrentSpeed + runSpeedIncrement);
 
             bool finalSpeedUp = currentRound == 2 && speedUpsTriggered == currentRoundMaxSpeedUps;
-            ui.ShowAnnouncement(
-                finalSpeedUp ? "Final speedup!" : "The Boss is speeding up!",
-                GameUI.SpeedUpBannerColor,
-                speedUpBannerDuration
-            );
+            ui.ShowSpeedUp(finalSpeedUp ? "Final speedup!" : "Boss is speeding up!", speedUpBannerDuration);
         }
     }
 
@@ -613,133 +545,6 @@ public class GameController : MonoBehaviour
             state = GameState.Playing;
             UpdateHud();
         }
-    }
-
-    // Handles remote XInputController connect/disconnect events.
-    private void OnInputDeviceChange(InputDevice device, InputDeviceChange change)
-    {
-        if (change == InputDeviceChange.Removed || change == InputDeviceChange.Disconnected)
-        {
-            bool changed = false;
-
-            for (int i = 0; i < MaxPlayers; i++)
-            {
-                if (slots[i].mode == PlayerControlMode.RemoteGamepad &&
-                    slots[i].gamepadDeviceId == device.deviceId)
-                {
-                    slots[i].Clear();
-                    changed = true;
-                }
-            }
-
-            if (changed && ui != null && state == GameState.Menu)
-            {
-                ui.UpdatePlayerSlots(slots);
-            }
-
-            return;
-        }
-
-        if (state != GameState.Menu)
-            return;
-
-        if (change == InputDeviceChange.Added || change == InputDeviceChange.Reconnected)
-        {
-            if (RemoteGamepadUtility.IsRemoteGamepad(device, out Gamepad gamepad))
-            {
-                TryBindGamepadToWaitingSlot(gamepad);
-            }
-        }
-    }
-
-    // Allows already-connected virtual XInputController slots to bind on first button/stick input.
-    private void PollWaitingGamepadSlots()
-    {
-        if (FindFirstWaitingSlot() < 0)
-            return;
-
-        var gamepads = Gamepad.all;
-
-        for (int i = 0; i < gamepads.Count; i++)
-        {
-            Gamepad gamepad = gamepads[i];
-
-            if (!RemoteGamepadUtility.IsRemoteGamepad(gamepad, out _))
-                continue;
-
-            if (IsGamepadAssigned(gamepad.deviceId))
-                continue;
-
-            if (RemoteGamepadUtility.HasPairingInput(gamepad))
-            {
-                TryBindGamepadToWaitingSlot(gamepad);
-
-                if (FindFirstWaitingSlot() < 0)
-                    return;
-            }
-        }
-    }
-
-    private void TryBindGamepadToWaitingSlot(Gamepad gamepad)
-    {
-        if (gamepad == null || IsGamepadAssigned(gamepad.deviceId))
-            return;
-
-        int waitingSlot = FindFirstWaitingSlot();
-
-        if (waitingSlot < 0)
-            return;
-
-        slots[waitingSlot].mode = PlayerControlMode.RemoteGamepad;
-        slots[waitingSlot].gamepadDeviceId = gamepad.deviceId;
-        slots[waitingSlot].deviceLabel = gamepad.name;
-
-        if (ui != null)
-        {
-            ui.UpdatePlayerSlots(slots);
-            ui.SetStatus("");
-        }
-    }
-
-    private int FindFirstWaitingSlot()
-    {
-        for (int i = 0; i < MaxPlayers; i++)
-        {
-            if (slots[i].mode == PlayerControlMode.WaitingForGamepad)
-                return i;
-        }
-
-        return -1;
-    }
-
-    private bool IsGamepadAssigned(int deviceId)
-    {
-        for (int i = 0; i < MaxPlayers; i++)
-        {
-            if (slots[i].mode == PlayerControlMode.RemoteGamepad &&
-                slots[i].gamepadDeviceId == deviceId)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private void ClearModeFromAllSlots(PlayerControlMode mode)
-    {
-        for (int i = 0; i < MaxPlayers; i++)
-        {
-            if (slots[i].mode == mode)
-            {
-                slots[i].Clear();
-            }
-        }
-    }
-
-    private static bool IsValidSlot(int slotIndex)
-    {
-        return slotIndex >= 0 && slotIndex < MaxPlayers;
     }
 
     // Checks whether an active player touched or crossed the boss during this frame.
@@ -822,64 +627,58 @@ public class GameController : MonoBehaviour
     public void LoadNextGame()
     {
         if (loadingNextGame) return;
-        loadingNextGame = true;
-        StartCoroutine(FadeMusicAndLoadNextGame());
+        loadingNextGame = SceneLoadTransition.TryLoad(NextGameScene, minigameMusic, musicFadeOutSeconds);
     }
 
-    private IEnumerator FadeMusicAndLoadNextGame()
-    {
-        AsyncOperation nextGame = SceneManager.LoadSceneAsync(NextGameScene, LoadSceneMode.Single);
-        nextGame.allowSceneActivation = false;
-
-        if (minigameMusic != null && minigameMusic.isPlaying)
-        {
-            float startingVolume = minigameMusic.volume;
-            float elapsed = 0f;
-            while (elapsed < musicFadeOutSeconds)
-            {
-                yield return null;
-                elapsed += Time.unscaledDeltaTime;
-                minigameMusic.volume = Mathf.Lerp(startingVolume, 0f, elapsed / musicFadeOutSeconds);
-            }
-            minigameMusic.Stop();
-        }
-
-        nextGame.allowSceneActivation = true;
-    }
-
-    // Displays the menu without starting a timer or consuming a seed.
     public void ShowMenu()
     {
-        if (loadingNextGame || state == GameState.Playing || state == GameState.RoundTransition)
+        if (IsRoundActive && !paused)
             return;
 
-        boss?.Release();
-        state = GameState.Menu;
+        ReturnToIntro(PlayerSelectionSession.IntroScreen.PlayerSelect);
+    }
 
-        for (int i = 0; i < MaxPlayers; i++)
+    public void ShowMainMenu()
+    {
+        if (paused)
+            ReturnToIntro(PlayerSelectionSession.IntroScreen.MainMenu);
+    }
+
+    private void ReturnToIntro(PlayerSelectionSession.IntroScreen screen)
+    {
+        if (loadingNextGame)
+            return;
+        loadingNextGame = true;
+        PlayerSelectionSession.OpenInIntro(screen);
+    }
+
+    private void SetPaused(bool value)
+    {
+        paused = value;
+        if (paused)
         {
-            if (slots[i].mode == PlayerControlMode.WaitingForGamepad)
-            {
-                slots[i].Clear();
-            }
-            else if (slots[i].mode == PlayerControlMode.RemoteGamepad &&
-                     InputSystem.GetDeviceById(slots[i].gamepadDeviceId) as Gamepad == null)
-            {
-                slots[i].Clear();
-            }
+            timeScaleBeforePause = Time.timeScale;
+            cursorLockBeforePause = Cursor.lockState;
+            cursorVisibleBeforePause = Cursor.visible;
+            musicWasPlaying = minigameMusic != null && minigameMusic.isPlaying;
+            if (musicWasPlaying)
+                minigameMusic.Pause();
+
+            Time.timeScale = 0f;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+        else
+        {
+            Time.timeScale = timeScaleBeforePause;
+            Cursor.lockState = cursorLockBeforePause;
+            Cursor.visible = cursorVisibleBeforePause;
+            if (musicWasPlaying && minigameMusic != null)
+                minigameMusic.UnPause();
         }
 
-        ui.ShowMenu(
-            saves.Data.highScore,
-            "Choose controls for at least two players. Touch the carrying boss to rescue.\n" +
-            $"Survive Nightmare to win. You lose after five captures or if the boss holds someone for {RescueDeadline} seconds.",
-            slots
-        );
-
-        if (!string.IsNullOrEmpty(saveError))
-        {
-            ShowError(saveError);
-        }
+        if (ui != null)
+            ui.ShowPauseMenu(paused);
     }
 
     private void UpdateHud()
@@ -888,7 +687,6 @@ public class GameController : MonoBehaviour
             CurrentRoundName,
             RoundTimeLeft,
             score,
-            captureCount,
             boss.CurrentPatrolStyle
         );
     }
@@ -896,7 +694,10 @@ public class GameController : MonoBehaviour
     // Shows a useful error both on the overlay and in the Console.
     private void ShowError(string message)
     {
-        ui.SetStatus(message);
+        if (state == GameState.Starting)
+            ui.ShowStartError(message);
+        else
+            ui.SetStatus(message);
         Debug.LogError(message, this);
     }
 }

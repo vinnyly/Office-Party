@@ -1,0 +1,186 @@
+using System;
+using System.Collections;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+internal sealed class MinigameInstructions : OfficeMenuUI
+{
+    private static readonly Color32 BossColor = new Color32(226, 102, 99, 255);
+    private RectTransform screen;
+    private RectTransform panel;
+    private Image backdrop;
+    private Button play;
+    private RectTransform chaseBoss;
+    private RectTransform runner;
+    private RectTransform rescueBoss;
+    private RectTransform coworker;
+    private RectTransform rescuer;
+
+    internal void Show(RectTransform root, Action startMatch)
+    {
+        screen = root;
+        backdrop = gameObject.AddComponent<Image>();
+        backdrop.color = Color.clear;
+
+        roundedSquareSprite = CreateRoundedRectSprite(32, 10f);
+        panel = Region("Instructions Card", screen, 0.15f, 0.15f, 0.85f, 0.85f);
+        OfficeUITheme.StylePanel(panel.gameObject.AddComponent<Image>(), 12);
+        panel.gameObject.SetActive(false);
+
+        TMP_Text title = AddText("Title", panel, "Avoid the Boss", 54f);
+        SetRegion(title.rectTransform, 0.05f, 0.80f, 0.95f, 0.97f);
+
+        RectTransform chase = AddDemo(Region("Chase", panel, 0.06f, 0.24f, 0.48f, 0.79f),
+            "Run away from your boss!");
+        chaseBoss = AddActor(chase, "Boss", BossColor, 1.2f);
+        runner = AddActor(chase, "Worker", PlayerColors[0], 1f);
+
+        RectTransform rescue = AddDemo(Region("Rescue", panel, 0.52f, 0.24f, 0.94f, 0.79f),
+            "Save your coworker!");
+        rescueBoss = AddActor(rescue, "Boss", BossColor, 1.2f);
+        coworker = AddActor(rescue, "Coworker", PlayerColors[0], 1f);
+        rescuer = AddActor(rescue, "Rescuer", PlayerColors[2], 1f);
+
+        play = CreateButton("Play", panel, 0f, 230f, 44f,
+            () => StartCoroutine(FallOut(startMatch)), out _);
+        RectTransform playRect = (RectTransform)play.transform;
+        playRect.anchorMin = playRect.anchorMax = new Vector2(0.5f, 0.12f);
+        play.interactable = false;
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        StartCoroutine(FallIn());
+    }
+
+    private TMP_Text AddText(string name, Transform parent, string value, float size)
+    {
+        TMP_Text label = CreateText(name, parent, Vector2.zero, Vector2.zero, size);
+        label.text = value;
+        label.enableAutoSizing = true;
+        label.fontSizeMin = 12f;
+        label.fontSizeMax = size;
+        return label;
+    }
+
+    private RectTransform AddDemo(RectTransform column, string caption)
+    {
+        TMP_Text label = AddText("Caption", column, caption, 23f);
+        SetRegion(label.rectTransform, 0f, 0f, 1f, 0.23f);
+
+        // Fit the animated illustration to a 4:3 viewport at any screen aspect ratio.
+        RectTransform viewport = Region("Demo Viewport", column, 0f, 0.25f, 1f, 1f);
+        RectTransform demo = CreateRect("Demo", viewport, Vector2.zero, Vector2.zero);
+        AspectRatioFitter aspect = demo.gameObject.AddComponent<AspectRatioFitter>();
+        aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        aspect.aspectRatio = 4f / 3f;
+        AddShape(demo, new Color32(36, 39, 43, 255));
+        AddShape(Region("Upper Desk", demo, 0.12f, 0.76f, 0.42f, 0.89f), new Color32(89, 71, 60, 255));
+        AddShape(Region("Lower Desk", demo, 0.60f, 0.10f, 0.88f, 0.23f), new Color32(89, 71, 60, 255));
+        return demo;
+    }
+
+    private RectTransform AddActor(RectTransform parent, string name, Color color, float scale)
+    {
+        RectTransform actor = CreateRect(name, parent, Vector2.zero, Vector2.zero);
+        actor.localScale = Vector3.one * scale;
+        AddShape(Region("Shirt", actor, 0.05f, 0f, 0.95f, 0.65f), color);
+        AddShape(Region("Head", actor, 0.23f, 0.40f, 0.77f, 1f), new Color32(254, 215, 168, 255));
+        return actor;
+    }
+
+    private void AddShape(RectTransform rect, Color color)
+    {
+        Image image = rect.gameObject.AddComponent<Image>();
+        image.sprite = roundedSquareSprite;
+        image.type = Image.Type.Sliced;
+        image.color = color;
+        image.raycastTarget = false;
+    }
+
+    private void Update()
+    {
+        if (runner == null) return;
+
+        float time = Mathf.Repeat(Time.unscaledTime, 4f);
+        MoveActor(runner, ChasePosition(time + 0.65f));
+        MoveActor(chaseBoss, ChasePosition(time));
+
+        float approach = Mathf.SmoothStep(0f, 1f, time / 1.6f);
+        float escape = Mathf.SmoothStep(0f, 1f, (time - 1.6f) / 1.8f);
+        float bossX = Mathf.Lerp(0.64f, 0.82f, escape);
+        MoveActor(rescueBoss, new Vector2(bossX, 0.64f));
+        MoveActor(rescuer, new Vector2(Mathf.Lerp(0.18f, 0.53f, approach) - escape * 0.29f, 0.46f - escape * 0.13f));
+        MoveActor(coworker, new Vector2(0.57f - escape * 0.24f, 0.59f - escape * 0.22f));
+    }
+
+    private static Vector2 ChasePosition(float time)
+    {
+        float angle = time * Mathf.PI * 0.5f;
+        return new Vector2(0.50f + 0.32f * Mathf.Cos(angle), 0.50f + 0.23f * Mathf.Sin(angle));
+    }
+
+    private static void MoveActor(RectTransform actor, Vector2 position)
+    {
+        Vector2 size = new Vector2(0.09f, 0.12f);
+        actor.anchorMin = position - size * 0.5f;
+        actor.anchorMax = position + size * 0.5f;
+    }
+
+    private IEnumerator FallIn()
+    {
+        while (SceneLoadTransition.IsActive)
+            yield return null;
+
+        SetFallPose(1f, 0f);
+        panel.gameObject.SetActive(true);
+        yield return AnimateFall(entering: true);
+        play.interactable = true;
+        play.Select();
+    }
+
+    private IEnumerator FallOut(Action startMatch)
+    {
+        play.interactable = false;
+        EventSystem.current?.SetSelectedGameObject(null);
+        yield return AnimateFall(entering: false);
+        gameObject.SetActive(false);
+        Destroy(gameObject);
+        startMatch();
+    }
+
+    private IEnumerator AnimateFall(bool entering)
+    {
+        const float duration = 0.42f;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            float t = Mathf.Clamp01(elapsed / duration);
+            float fall = t * t;
+            SetFallPose(entering ? 1f - fall : -fall, entering ? t : 1f - t);
+            yield return null;
+        }
+    }
+
+    private void SetFallPose(float offset, float opacity)
+    {
+        panel.anchoredPosition = Vector2.up * (offset * screen.rect.height);
+        backdrop.color = new Color(0f, 0f, 0f, 0.55f * opacity);
+    }
+
+    private static RectTransform Region(string name, Transform parent, float left, float bottom, float right, float top)
+    {
+        RectTransform rect = CreateRect(name, parent, Vector2.zero, Vector2.zero);
+        SetRegion(rect, left, bottom, right, top);
+        return rect;
+    }
+
+    private static void SetRegion(RectTransform rect, float left, float bottom, float right, float top)
+    {
+        rect.anchorMin = new Vector2(left, bottom);
+        rect.anchorMax = new Vector2(right, top);
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+    }
+}
