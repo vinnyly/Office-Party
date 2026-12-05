@@ -3,7 +3,6 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Playables;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 [DisallowMultipleComponent]
@@ -12,6 +11,11 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
     [Header("Camera cuts, in playback order")]
     [SerializeField] private Camera[] shots;
     [SerializeField] private Camera menuCamera;
+
+    [Header("Player select")]
+    [SerializeField] private Camera playerSelectCamera;
+    [SerializeField] private BoxCollider playerSelectPlatform;
+    [SerializeField] private GameObject[] playerModels;
 
     [Header("Cast")]
     [SerializeField] private Animator boss;
@@ -49,14 +53,34 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
             shot.gameObject.SetActive(shot == shots[0]);
         activeCamera = shots[0];
         menuCamera.gameObject.SetActive(false);
+        playerSelectCamera.gameObject.SetActive(false);
+        playerSelectPlatform.gameObject.SetActive(false);
         mainMenu.SetActive(false);
+        foreach (TMP_Text label in mainMenu.GetComponentsInChildren<TMP_Text>(true))
+            OfficeUITheme.StyleText(label, isTitle: label.gameObject.name == "Title");
+        OfficeUITheme.StyleButton(startButton);
+        OfficeUITheme.RoundMainPlayButton(startButton.image);
         skipPrompt = CreateSkipPrompt();
-        startButton.onClick.AddListener(StartGame);
+        startButton.onClick.AddListener(() => ShowPlayerSelect(false));
 
         soundtrack = CreateLoopingSource(birdsChirping, 0.68f);
         reaction = CreateLoopingSource(angry, 0.85f);
         nagging.LoadAudioData();
         menuTheme.LoadAudioData();
+        PlayerSelectionSession.IntroScreen requestedScreen = PlayerSelectionSession.TakeRequestedScreen();
+        if (requestedScreen == PlayerSelectionSession.IntroScreen.MainMenu)
+        {
+            ShowMainMenu();
+            yield break;
+        }
+
+        if (requestedScreen == PlayerSelectionSession.IntroScreen.PlayerSelect)
+        {
+            soundtrack.clip = menuTheme;
+            soundtrack.Play();
+            ShowPlayerSelect(true);
+            yield break;
+        }
         head = worker.GetBoneTransform(HumanBodyBones.Head);
         soundtrack.Play();
 
@@ -103,12 +127,10 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1f, 0f);
         rect.anchoredPosition = new Vector2(-24f, 18f);
         rect.sizeDelta = new Vector2(200f, 40f);
-        label.font = TMP_Settings.defaultFontAsset;
         label.text = "Click to skip";
         label.fontSize = 24f;
         label.alignment = TextAlignmentOptions.BottomRight;
-        label.outlineColor = Color.black;
-        label.outlineWidth = 0.18f;
+        OfficeUITheme.StyleText(label);
         label.raycastTarget = false;
         return label;
     }
@@ -162,7 +184,7 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
     private void LateUpdate()
     {
         // Read the skip after UI input processing so this press cannot also activate Start.
-        if (activeCamera != menuCamera && SkipPressed())
+        if (skipPrompt.gameObject.activeSelf && SkipPressed())
         {
             StopAllCoroutines();
             StopCutsceneEffects();
@@ -179,24 +201,30 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
 
     private static bool SkipPressed()
     {
-        Keyboard keyboard = Keyboard.current;
-        if (keyboard != null)
-        {
-            foreach (var key in keyboard.allKeys)
-                if (key.wasPressedThisFrame) return true;
-        }
         Mouse mouse = Mouse.current;
         return mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame ||
             mouse.middleButton.wasPressedThisFrame || mouse.backButton.wasPressedThisFrame || mouse.forwardButton.wasPressedThisFrame);
     }
 
-    private void StartGame()
+    private void ShowPlayerSelect(bool restore)
     {
-        if (!startButton.interactable) return;
-        startButton.interactable = false;
-        soundtrack.Stop();
-        SceneManager.LoadSceneAsync(gameplayScene);
+        mainMenu.SetActive(false);
+        skipPrompt.gameObject.SetActive(false);
+        CutTo(playerSelectCamera);
+        playerSelectPlatform.gameObject.SetActive(true);
+        Cursor.visible = true;
+
+        var root = new GameObject("Player Select Menu", typeof(RectTransform));
+        var rect = (RectTransform)root.transform;
+        rect.SetParent(mainMenu.transform.parent, false);
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+        root.AddComponent<PlayerSelectMenu>().Open(playerSelectCamera, playerSelectPlatform,
+            playerModels, restore, StartGame);
     }
+
+    private bool StartGame() => SceneLoadTransition.TryLoad(gameplayScene, soundtrack, 0.4f);
 
     private void OnDestroy()
     {

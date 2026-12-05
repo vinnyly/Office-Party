@@ -60,6 +60,86 @@ PrefabInstance:
       propertyPath: m_ApplyRootMotion
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 8721354461368498958, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.72777
+      objectReference: {fileID: 0}
+    - target: {fileID: 8751319740552133228, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.72777
+      objectReference: {fileID: 0}
+    - target: {fileID: 8779389051733671184, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 1.9613266
+      objectReference: {fileID: 0}
+    - target: {fileID: 8779389051733671184, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.8918884
+      objectReference: {fileID: 0}
+    - target: {fileID: 8317235478555203524, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.65157074
+      objectReference: {fileID: 0}
+    - target: {fileID: 8317235478555203524, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.5698422
+      objectReference: {fileID: 0}
+    - target: {fileID: 6589313931437839687, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.994328
+      objectReference: {fileID: 0}
+    - target: {fileID: 5936573403278124343, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.8004511
+      objectReference: {fileID: 0}
+    - target: {fileID: 5936573403278124343, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 1.255
+      objectReference: {fileID: 0}
+    - target: {fileID: 5936573403278124343, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0.056218
+      objectReference: {fileID: 0}
+    - target: {fileID: 5936573403278124343, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.10287
+      objectReference: {fileID: 0}
+    - target: {fileID: 5936573403278124343, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0.000067949
+      objectReference: {fileID: 0}
+    - target: {fileID: 4819671007598096777, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: 'm_Materials.Array.data[4]'
+      value:
+      objectReference: {fileID: 2100000, guid: 33fa7378c29257e4bb4af0da66ff8126, type: 2}
+    - target: {fileID: 4819671007598096777, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: 'm_Materials.Array.data[7]'
+      value:
+      objectReference: {fileID: 2100000, guid: 33fa7378c29257e4bb4af0da66ff8126, type: 2}
+    - target: {fileID: 4936567111221330013, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.994328
+      objectReference: {fileID: 0}
+    - target: {fileID: 1772929345058654865, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.8004511
+      objectReference: {fileID: 0}
+    - target: {fileID: 1772929345058654865, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 1.255
+      objectReference: {fileID: 0}
+    - target: {fileID: 1772929345058654865, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0.056218
+      objectReference: {fileID: 0}
+    - target: {fileID: 1772929345058654865, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.097123
+      objectReference: {fileID: 0}
+    - target: {fileID: 1772929345058654865, guid: 14082265d011c4d2e9e5dbb57d93f04f, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -0.000067949
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []

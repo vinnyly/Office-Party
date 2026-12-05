@@ -50,6 +50,8 @@ public class PlayerMovement : MonoBehaviour
     private Vector3 basePosition;
     private Vector3 targetPosition;
     private bool isMoving;
+    private Vector2Int? blockedBossCell;
+    private Vector2Int bossBump;
 
     private float shakeTimer;
     private Vector2Int shakeDir;
@@ -116,9 +118,43 @@ public class PlayerMovement : MonoBehaviour
         transform.SetPositionAndRotation(anchor, facing * Quaternion.Euler(0f, 0f, 75f));
     }
 
-    public void DropAt(Vector2Int near)
+    public void DropAt(Vector2Int bossCell, Vector2Int direction = default)
     {
-        // A rescuer may occupy the boss's tile. Reserve the nearest free walkable tile.
+        Vector2Int drop = bossCell + direction;
+        if (direction == Vector2Int.zero || !TryClearRescueCell(drop, direction))
+            drop = NearestFreeCell(bossCell, excludeOrigin: direction != Vector2Int.zero);
+
+        carrier = null;
+        transform.rotation = standingRotation;
+        if (characterAnimator != null)
+            characterAnimator.runtimeAnimatorController = normalController;
+        PlaceInCell(drop);
+    }
+
+    private bool TryClearRescueCell(Vector2Int cell, Vector2Int direction)
+    {
+        if (!grid.IsWalkable(cell))
+            return false;
+        PlayerMovement occupant = OccupantAt(cell);
+        if (occupant == null)
+            return true;
+
+        // The fourth neighbor is the boss. Prefer pushing straight down the corridor.
+        Vector2Int side = new Vector2Int(-direction.y, direction.x);
+        foreach (Vector2Int step in new[] { direction, side, -side })
+        {
+            Vector2Int next = cell + step;
+            if (occupant.CanEnter(next))
+            {
+                occupant.PlaceInCell(next);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Vector2Int NearestFreeCell(Vector2Int near, bool excludeOrigin)
+    {
         Vector2Int drop = near;
         int best = int.MaxValue;
         for (int y = 0; y < BoardGrid.Size; y++)
@@ -126,18 +162,28 @@ public class PlayerMovement : MonoBehaviour
         {
             var cell = new Vector2Int(x, y);
             int distance = (cell - near).sqrMagnitude;
-            if (distance < best && CanEnter(cell))
+            if ((!excludeOrigin || distance > 0) && distance < best && CanEnter(cell))
             {
                 drop = cell;
                 best = distance;
             }
         }
-        carrier = null;
-        transform.rotation = standingRotation;
-        if (characterAnimator != null)
-            characterAnimator.runtimeAnimatorController = normalController;
-        currentCell = destinationCell = drop;
-        transform.position = basePosition = targetPosition = GetPosition(drop);
+        return drop;
+    }
+
+    private void PlaceInCell(Vector2Int cell)
+    {
+        isMoving = false;
+        shakeTimer = 0f;
+        currentCell = destinationCell = cell;
+        transform.position = basePosition = targetPosition = GetPosition(cell);
+    }
+
+    public void StopAtBoss(Vector2Int bossCell, Vector2Int approach)
+    {
+        Vector2Int nearSide = bossCell - approach;
+        PlaceInCell(nearSide != bossCell && CanEnter(nearSide)
+            ? nearSide : NearestFreeCell(bossCell, excludeOrigin: true));
     }
 
     private void LateUpdate()
@@ -192,10 +238,20 @@ public class PlayerMovement : MonoBehaviour
         return true;
     }
 
-    public void Tick(float deltaTime)
+    // A step into a carrying boss counts as a touch from the neighboring cell.
+    public Vector2Int Tick(float deltaTime, Vector2Int? bossCell = null)
     {
+        blockedBossCell = bossCell;
+        bossBump = Vector2Int.zero;
         if (IsCaptured)
-            return;
+            return bossBump;
+
+        if (isMoving && destinationCell == bossCell)
+        {
+            bossBump = destinationCell - currentCell;
+            StopAtBoss(destinationCell, bossBump);
+            return bossBump;
+        }
 
         Vector3 previousPosition = basePosition;
         CollectInputs();
@@ -256,6 +312,7 @@ public class PlayerMovement : MonoBehaviour
         {
             transform.position = basePosition;
         }
+        return bossBump;
     }
 
     private bool TryStartNextStep()
@@ -299,11 +356,16 @@ public class PlayerMovement : MonoBehaviour
 
     private bool TryBeginMove(Vector2Int direction)
     {
-        if (direction == Vector2Int.zero)
+        if (direction == Vector2Int.zero || bossBump != Vector2Int.zero)
             return false;
 
         Vector2Int next = currentCell + direction;
 
+        if (next == blockedBossCell)
+        {
+            bossBump = direction;
+            return false;
+        }
         if (!CanEnter(next))
             return false;
 
@@ -315,17 +377,17 @@ public class PlayerMovement : MonoBehaviour
         return true;
     }
 
-    private bool CanEnter(Vector2Int cell) => grid.IsWalkable(cell) && !IsOccupied(cell);
+    private bool CanEnter(Vector2Int cell) => grid.IsWalkable(cell) && OccupantAt(cell) == null;
 
-    private bool IsOccupied(Vector2Int cell)
+    private PlayerMovement OccupantAt(Vector2Int cell)
     {
         for (int i = 0; i < Active.Count; i++)
         {
             if (Active[i] != this && !Active[i].IsCaptured && Active[i].OccupiedCell == cell)
-                return true;
+                return Active[i];
         }
 
-        return false;
+        return null;
     }
 
     private void TriggerShake(Vector2Int dir, bool restart)
@@ -343,9 +405,14 @@ public class PlayerMovement : MonoBehaviour
         if (!isMoving || desiredDirection == Vector2Int.zero)
             return false;
 
-        if (desiredDirection != -(destinationCell - currentCell) || IsOccupied(currentCell))
+        if (desiredDirection != -(destinationCell - currentCell) || OccupantAt(currentCell) != null)
             return false;
 
+        if (currentCell == blockedBossCell)
+        {
+            bossBump = desiredDirection;
+            return false;
+        }
         (currentCell, destinationCell) = (destinationCell, currentCell);
         targetPosition = GetPosition(destinationCell);
         return true;

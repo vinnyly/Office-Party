@@ -1,53 +1,24 @@
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.Events;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 [DisallowMultipleComponent]
-public class GameUI : MonoBehaviour
+public class GameUI : OfficeMenuUI
 {
-    public static readonly Color SpeedUpBannerColor = new Color(0.84f, 0.24f, 0.16f, 0.96f);
+    private static readonly Color SpeedUpBannerColor = new Color(0.84f, 0.24f, 0.16f, 0.96f);
     public static readonly Color RoundCompleteBannerColor = new Color(0.14f, 0.62f, 0.36f, 0.96f);
     public static readonly Color NightmareBannerColor = new Color(0.55f, 0.10f, 0.28f, 0.96f);
-
-    private static readonly Color[] PlayerColors =
-    {
-        new Color(0.18f, 0.53f, 0.87f, 1f), // Player 1: Blue
-        new Color(0.88f, 0.32f, 0.32f, 1f), // Player 2: Coral Red
-        new Color(0.15f, 0.68f, 0.38f, 1f), // Player 3: Emerald Green
-        new Color(0.85f, 0.54f, 0.10f, 1f)  // Player 4: Warm Amber
-    };
-
-    private static readonly Color CardIdleFill = new Color(0.08f, 0.11f, 0.17f, 1f);
-    private static readonly Color OptionIdleBg = new Color(0.09f, 0.12f, 0.18f, 0.92f);
-    private static readonly Color OptionWaitingBg = new Color(1f, 1f, 1f, 0.25f);
-    private static readonly Color OptionSelectedBg = Color.white;
-    private static readonly Color OptionSelectedFg = new Color(0.08f, 0.10f, 0.15f, 1f);
-
-    private class PlayerSlotView
-    {
-        public Color color;
-        public Image outlineImage;
-        public Image fillImage;
-        public TMP_Text nameText;
-        public TMP_Text stateText;
-
-        public Image wasdBg;
-        public TMP_Text wasdLabel;
-
-        public Image arrowsBg;
-        public TMP_Text arrowsLabel;
-        public Image arrowsIcon;
-
-        public Image phoneBg;
-        public Image phoneIcon;
-    }
+    private static readonly Color32 CaptureRed = new Color32(255, 22, 44, 255);
+    private const float StatPadding = 12f;
 
     private GameObject canvasObject;
     private GameObject overlay;
+    private GameObject pauseOverlay;
+    private Button pausePlayerSelect;
     private GameObject hud;
     private RectTransform nameplateLayer;
     private readonly List<(Behaviour actor, Renderer model, RectTransform badge)> nameplates =
@@ -56,33 +27,40 @@ public class GameUI : MonoBehaviour
     private Image announcementBg;
     private TMP_Text announcementText;
     private float announcementTimer;
+    private TMP_Text speedUpEffect;
+    private Coroutine speedUpAnimation;
+    private BossMovement bossActor;
+    private readonly CapturedPlayerOutline captiveOutline = new CapturedPlayerOutline();
     private TMP_Text rescueWarning;
+    private TMP_Text niceSave;
+    private Vector3 niceSaveOrigin;
+    private Vector2 niceSaveOffset;
+    private float niceSaveStarted;
     private Transform shakingCamera;
     private Vector3 cameraRestPosition;
-
-    private RectTransform cardRect;
-    private GameObject playerSlotsRoot;
 
     private TMP_Text title;
     private TMP_Text scoreText;
     private TMP_Text details;
     private TMP_Text status;
-    private TMP_Text hudText;
+    private TMP_Text roundLabel;
+    private TMP_Text hudScore;
+    private TMP_Text patrolLabel;
+    private RectTransform roundStats;
+    private int displayedScore;
+    private PatrolStyle displayedPatrolStyle;
+    private TMP_Text timerLabel;
+    private RectTransform captureEffect;
+    private readonly RectTransform[] captureMarks = new RectTransform[GameController.CaptureLimit];
+    private Coroutine captureAnimation;
+    private int capturesShown;
+    private int capturesQueued;
+    private bool awaitingCaptureResult;
     private TMP_Text playLabel;
 
-    private Button playButton;
-    private Button menuButton;
     private RectTransform nextGameButton;
 
-    private readonly PlayerSlotView[] slotViews = new PlayerSlotView[GameController.MaxPlayers];
-    private readonly List<Object> generatedAssets = new List<Object>();
-
-    private Sprite roundedSquareSprite;
-    private Sprite phoneIconSprite;
-    private Sprite arrowsIconSprite;
-    private bool fontSupportsArrows;
-
-    // Creates the overlay, player setup cards, HUD, and top announcement banner once.
+    // Creates the result overlay and gameplay HUD.
     public bool Build(GameController controller, PlayerMovement[] players = null, BossMovement boss = null)
     {
         if (canvasObject != null)
@@ -99,16 +77,9 @@ public class GameUI : MonoBehaviour
         }
 
         EnsureEventSystem();
+        bossActor = boss;
 
         roundedSquareSprite = CreateRoundedRectSprite(64, 16);
-        phoneIconSprite = CreatePhoneIconSprite(48);
-        fontSupportsArrows = CheckFontSupportsArrows(TMP_Settings.defaultFontAsset);
-
-        if (!fontSupportsArrows)
-        {
-            arrowsIconSprite = CreateArrowsIconSprite(64, 32);
-        }
-
         canvasObject = new GameObject(
             "Game UI",
             typeof(RectTransform),
@@ -132,33 +103,14 @@ public class GameUI : MonoBehaviour
         nameplateLayer.gameObject.SetActive(false);
         for (int i = 0; players != null && i < Mathf.Min(players.Length, PlayerColors.Length); i++)
         {
-            AddNameplate(players[i], $"P{i + 1}", PlayerColors[i], OptionSelectedFg, 34f);
+            AddNameplate(players[i], $"P{i + 1}", PlayerColors[i], 34f);
         }
-        AddNameplate(boss, "BOSS", Color.black, Color.white, 54f);
+        AddNameplate(boss, "BOSS", Color.gray, 54f);
+        niceSave = CreateText("Nice Save", nameplateLayer, Vector2.zero, new Vector2(220, 56), 16f);
+        niceSave.text = "Nice save!";
+        niceSave.gameObject.SetActive(false);
 
-        RectTransform hudRect = CreateRect(
-            "HUD",
-            canvasObject.transform,
-            new Vector2(16, -16),
-            new Vector2(228, 150)
-        );
-
-        hudRect.anchorMin = hudRect.anchorMax = hudRect.pivot = new Vector2(0f, 1f);
-        hud = hudRect.gameObject;
-
-        Image hudBackground = hud.AddComponent<Image>();
-        hudBackground.color = new Color(0.03f, 0.05f, 0.08f, 0.85f);
-        hudBackground.raycastTarget = false;
-
-        hudText = CreateText(
-            "HUD Text",
-            hudRect,
-            Vector2.zero,
-            new Vector2(204, 138),
-            21
-        );
-        hudText.alignment = TextAlignmentOptions.MidlineLeft;
-
+        BuildHud();
         RectTransform bannerRect = CreateRect(
             "Announcement Banner",
             canvasObject.transform,
@@ -169,9 +121,12 @@ public class GameUI : MonoBehaviour
         bannerRect.anchorMin = bannerRect.anchorMax = new Vector2(0.5f, 1f);
         announcementBanner = bannerRect.gameObject;
 
-        announcementBg = announcementBanner.AddComponent<Image>();
-        announcementBg.sprite = roundedSquareSprite;
-        announcementBg.type = Image.Type.Sliced;
+        Image bannerPanel = announcementBanner.AddComponent<Image>();
+        OfficeUITheme.StylePanel(bannerPanel, 2);
+        bannerPanel.raycastTarget = false;
+        RectTransform accent = CreateRect("Announcement Accent", bannerRect, new Vector2(8f, 0f), new Vector2(4f, 28f));
+        accent.anchorMin = accent.anchorMax = new Vector2(0f, 0.5f);
+        announcementBg = accent.gameObject.AddComponent<Image>();
         announcementBg.color = SpeedUpBannerColor;
         announcementBg.raycastTarget = false;
 
@@ -183,16 +138,15 @@ public class GameUI : MonoBehaviour
             26
         );
 
-        announcementText.fontStyle = FontStyles.Bold;
         announcementBanner.SetActive(false);
 
-        rescueWarning = CreateText("Rescue Warning", canvasObject.transform, Vector2.zero, new Vector2(570, 60), 40);
-        rescueWarning.rectTransform.anchorMin = rescueWarning.rectTransform.anchorMax = new Vector2(0.5f, 1f);
-        rescueWarning.fontStyle = FontStyles.Bold;
-        rescueWarning.color = new Color32(76, 23, 112, 255);
-        rescueWarning.outlineColor = new Color32(235, 212, 255, 255);
-        rescueWarning.outlineWidth = 0.18f;
+        rescueWarning = CreateText("Rescue Warning", canvasObject.transform, Vector2.zero, new Vector2(570, 60), 28f);
+        rescueWarning.color = CaptureRed;
         rescueWarning.gameObject.SetActive(false);
+        speedUpEffect = CreateText("Speed Up Effect", canvasObject.transform, Vector2.zero, new Vector2(540, 86), 48f);
+        speedUpEffect.color = CaptureRed;
+        speedUpEffect.gameObject.SetActive(false);
+        hud.transform.SetAsLastSibling();
 
         RectTransform overlayRect = CreateRect(
             "Overlay",
@@ -208,60 +162,230 @@ public class GameUI : MonoBehaviour
         overlay = overlayRect.gameObject;
         overlay.AddComponent<Image>().color = new Color(0, 0, 0, 0.55f);
 
-        cardRect = CreateRect(
-            "Menu",
+        RectTransform cardRect = CreateRect(
+            "Round Result",
             overlayRect,
             Vector2.zero,
-            new Vector2(1040, 580)
+            new Vector2(620, 490)
         );
 
         Image cardBg = cardRect.gameObject.AddComponent<Image>();
-        cardBg.sprite = roundedSquareSprite;
-        cardBg.type = Image.Type.Sliced;
-        cardBg.color = new Color(0.06f, 0.08f, 0.12f, 0.97f);
+        OfficeUITheme.StylePanel(cardBg, 10);
 
-        title = CreateText("Title", cardRect, new Vector2(0, 232), new Vector2(960, 54), 40);
-        scoreText = CreateText("Score", cardRect, new Vector2(0, 182), new Vector2(960, 34), 24);
-        details = CreateText("Details", cardRect, new Vector2(0, 142), new Vector2(960, 44), 17);
+        title = CreateText("Title", cardRect, new Vector2(0, 185), new Vector2(570, 54), 40);
+        scoreText = CreateText("Score", cardRect, new Vector2(0, 130), new Vector2(570, 34), 24);
+        details = CreateText("Details", cardRect, new Vector2(0, 72), new Vector2(570, 78), 17);
 
-        BuildPlayerSlots(controller);
-
-        playButton = CreateButton(
-            "Play",
+        Button playAgain = CreateButton(
+            "Play Again",
             cardRect,
-            -178,
+            -74,
             360,
             46,
             controller.Play,
             out playLabel
         );
+        OfficeUITheme.StyleWhiteResultButton(playAgain, playLabel);
 
-        menuButton = CreateButton(
-            "Main Menu",
+        Button playerSelect = CreateButton(
+            "Player Select",
             cardRect,
-            -102,
+            -130,
             360,
             46,
             controller.ShowMenu,
-            out _
+            out TMP_Text playerSelectLabel
         );
+        OfficeUITheme.StyleWhiteResultButton(playerSelect, playerSelectLabel);
 
         Button nextGame = CreateButton(
-            "Next Game", cardRect, -10, 360, 50, controller.LoadNextGame, out TMP_Text nextGameLabel
+            "Next Game", cardRect, -10, 360, 50, controller.LoadNextGame, out _
         );
-        nextGame.image.color = new Color(1f, 0.76f, 0.29f);
-        nextGameLabel.color = OptionSelectedFg;
-        nextGameLabel.fontStyle = FontStyles.Bold;
         nextGameButton = nextGame.image.rectTransform;
         nextGameButton.gameObject.SetActive(false);
 
-        status = CreateText("Status", cardRect, new Vector2(0, -238), new Vector2(960, 54), 16);
+        status = CreateText("Status", cardRect, new Vector2(0, -198), new Vector2(570, 70), 16);
         status.overflowMode = TextOverflowModes.Ellipsis;
 
+        BuildPauseMenu(controller);
         return true;
     }
 
-    private void AddNameplate(Behaviour actor, string caption, Color fill, Color ink, float width)
+    private void BuildPauseMenu(GameController controller)
+    {
+        RectTransform root = CreateRect("Pause Menu", canvasObject.transform, Vector2.zero, Vector2.zero);
+        root.anchorMin = Vector2.zero;
+        root.anchorMax = Vector2.one;
+        pauseOverlay = root.gameObject;
+        pauseOverlay.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.65f);
+
+        RectTransform card = CreateRect("Pause Card", root, Vector2.zero, new Vector2(420f, 264f));
+        OfficeUITheme.StylePanel(card.gameObject.AddComponent<Image>(), 6);
+        TMP_Text heading = CreateText("Title", card, new Vector2(0f, 74f), new Vector2(380f, 64f), 54f);
+        heading.text = "Paused";
+
+        pausePlayerSelect = CreateButton("Player Select", card, 0f, 300f, 50f, controller.ShowMenu, out _);
+        Button mainMenu = CreateButton("Main Menu", card, -66f, 300f, 50f, controller.ShowMainMenu, out _);
+        pausePlayerSelect.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnDown = mainMenu };
+        mainMenu.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = pausePlayerSelect };
+        pauseOverlay.SetActive(false);
+    }
+
+    public void ShowPauseMenu(bool visible)
+    {
+        pauseOverlay.SetActive(visible);
+        if (visible)
+            pausePlayerSelect.Select();
+        else
+            EventSystem.current?.SetSelectedGameObject(null);
+    }
+
+    private void BuildHud()
+    {
+        RectTransform root = CreateRect("HUD", canvasObject.transform, Vector2.zero, Vector2.zero);
+        root.anchorMin = Vector2.zero;
+        root.anchorMax = Vector2.one;
+        hud = root.gameObject;
+
+        roundStats = CreateRect("Round Stats", root, new Vector2(16f, -16f), new Vector2(0f, 112f));
+        roundStats.anchorMin = roundStats.anchorMax = roundStats.pivot = new Vector2(0f, 1f);
+        Image background = roundStats.gameObject.AddComponent<Image>();
+        OfficeUITheme.StylePanel(background, 3);
+        background.raycastTarget = false;
+
+        roundLabel = AddStatLabel("Round", -30f, 39f);
+        hudScore = AddStatLabel("Score", -66f, 18f);
+        patrolLabel = AddStatLabel("Patrol Style", -92f, 18f);
+        patrolLabel.richText = true;
+
+        timerLabel = CreateText("Timer", root, new Vector2(0f, -27f), new Vector2(150f, 44f), 34f);
+        timerLabel.rectTransform.anchorMin = timerLabel.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+
+        const float cubeSize = 20f;
+        const float cubeSpacing = 28f;
+        for (int i = 0; i < captureMarks.Length; i++)
+        {
+            float x = (i - (captureMarks.Length - 1) * 0.5f) * cubeSpacing;
+            RectTransform cube = CreateRect($"Capture {i + 1}", root, new Vector2(x, -61f), Vector2.one * cubeSize);
+            cube.anchorMin = cube.anchorMax = new Vector2(0.5f, 1f);
+            Image face = cube.gameObject.AddComponent<Image>();
+            face.color = new Color32(106, 106, 106, 255);
+            face.raycastTarget = false;
+            captureMarks[i] = CreateCaptureX(cube, 17f);
+            captureMarks[i].gameObject.SetActive(false);
+        }
+
+        captureEffect = CreateCaptureX(root, 148f);
+        captureEffect.gameObject.SetActive(false);
+    }
+
+    private TMP_Text AddStatLabel(string name, float y, float fontSize)
+    {
+        Vector2 size = new Vector2(-2f * StatPadding, Mathf.Max(25f, fontSize + 10f));
+        TMP_Text label = CreateText(name, roundStats, new Vector2(StatPadding, y), size, fontSize);
+        RectTransform rect = label.rectTransform;
+        rect.anchorMin = new Vector2(0f, 1f);
+        rect.anchorMax = new Vector2(1f, 1f);
+        rect.pivot = new Vector2(0f, 0.5f);
+        label.alignment = TextAlignmentOptions.MidlineLeft;
+        return label;
+    }
+
+    private static RectTransform CreateCaptureX(RectTransform parent, float size)
+    {
+        RectTransform mark = CreateRect("Red X", parent, Vector2.zero, Vector2.one * size);
+        Vector2 strokeSize = new Vector2(size * 1.15f, size * 0.16f);
+        for (int i = 0; i < 2; i++)
+        {
+            RectTransform stroke = CreateRect("Stroke", mark, Vector2.zero, strokeSize);
+            stroke.localRotation = Quaternion.Euler(0f, 0f, i == 0 ? 45f : -45f);
+            Image image = stroke.gameObject.AddComponent<Image>();
+            image.color = CaptureRed;
+            image.raycastTarget = false;
+        }
+        return mark;
+    }
+
+    public void ShowCapture(int totalCaptures)
+    {
+        capturesQueued = Mathf.Clamp(totalCaptures, capturesQueued, captureMarks.Length);
+        if (capturesShown < capturesQueued && captureAnimation == null)
+            captureAnimation = StartCoroutine(AnimateCaptures());
+    }
+
+    private IEnumerator AnimateCaptures()
+    {
+        while (capturesShown < capturesQueued)
+        {
+            RectTransform target = captureMarks[capturesShown];
+            float targetScale = target.rect.width / captureEffect.rect.width;
+            yield return AnimateImpact(captureEffect, target, targetScale);
+
+            target.gameObject.SetActive(true);
+            captureEffect.gameObject.SetActive(false);
+            capturesShown++;
+        }
+
+        if (awaitingCaptureResult)
+        {
+            yield return new WaitForSecondsRealtime(0.18f);
+            awaitingCaptureResult = false;
+            RevealResultOverlay();
+        }
+        captureAnimation = null;
+    }
+
+    private IEnumerator AnimateImpact(RectTransform effect, RectTransform target, float targetScale, bool waitForCaptures = false)
+    {
+        const float growSeconds = 0.5f;
+        const float accelerateSeconds = 1f;
+        const float settleSeconds = 0.4f;
+        const float flightSeconds = 0.38f;
+        Transform parent = effect.parent;
+        float elapsed = 0f;
+        float phase = 0f;
+        float totalSeconds = accelerateSeconds + settleSeconds + flightSeconds;
+        while (elapsed < totalSeconds)
+        {
+            if (pauseOverlay.activeSelf)
+            {
+                yield return null;
+                continue;
+            }
+
+            bool visible = !waitForCaptures || captureAnimation == null;
+            effect.gameObject.SetActive(visible);
+            if (visible)
+            {
+                if (elapsed < accelerateSeconds + settleSeconds)
+                {
+                    float settling = Mathf.Clamp01((elapsed - accelerateSeconds) / settleSeconds);
+                    const float startFrequency = 4.5f;
+                    const float peakFrequency = 14f;
+                    float frequency = elapsed < accelerateSeconds
+                        ? startFrequency * Mathf.Pow(peakFrequency / startFrequency, elapsed / accelerateSeconds)
+                        : Mathf.Lerp(peakFrequency, 1.5f, settling);
+                    phase += 2f * Mathf.PI * frequency * Time.unscaledDeltaTime;
+                    float amplitude = Mathf.SmoothStep(3f, 16f, elapsed / growSeconds) * (1f - settling);
+                    effect.localRotation = Quaternion.Euler(0f, 0f, amplitude * Mathf.Sin(phase));
+                    effect.localScale = Vector3.one * Mathf.SmoothStep(0.15f, 1f, elapsed / growSeconds);
+                    effect.anchoredPosition = Vector2.zero;
+                }
+                else
+                {
+                    float progress = Mathf.SmoothStep(0f, 1f, (elapsed - accelerateSeconds - settleSeconds) / flightSeconds);
+                    Vector2 destination = parent.InverseTransformPoint(target.position);
+                    effect.anchoredPosition = Vector2.Lerp(Vector2.zero, destination, progress);
+                    effect.localScale = Vector3.one * Mathf.Lerp(1f, targetScale, progress);
+                    effect.localRotation = Quaternion.identity;
+                }
+                elapsed += Time.unscaledDeltaTime;
+            }
+            yield return null;
+        }
+    }
+
+    private void AddNameplate(Behaviour actor, string caption, Color characterColor, float width)
     {
         if (actor == null)
             return;
@@ -270,15 +394,23 @@ public class GameUI : MonoBehaviour
         RectTransform badge = CreateRect(caption + " Badge", nameplateLayer, Vector2.zero, size);
         badge.pivot = new Vector2(0.5f, 1f);
         Image background = badge.gameObject.AddComponent<Image>();
-        background.sprite = roundedSquareSprite;
-        background.type = Image.Type.Sliced;
-        background.color = fill;
+        OfficeUITheme.StylePanel(background, 0);
         background.raycastTarget = false;
+        if (actor is PlayerMovement)
+        {
+            background.color = characterColor;
+        }
+        else
+        {
+            RectTransform accent = CreateRect("Character Color", badge, Vector2.zero, new Vector2(width - 12f, 2f));
+            accent.anchorMin = accent.anchorMax = new Vector2(0.5f, 0f);
+            Image stripe = accent.gameObject.AddComponent<Image>();
+            stripe.color = characterColor;
+            stripe.raycastTarget = false;
+        }
 
         TMP_Text label = CreateText("Name", badge, Vector2.zero, size, 14f);
         label.text = caption;
-        label.fontStyle = FontStyles.Bold;
-        label.color = ink;
 
         Renderer model = actor.GetComponentInChildren<SkinnedMeshRenderer>(true);
         if (model == null)
@@ -288,10 +420,16 @@ public class GameUI : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (nameplateLayer == null || !nameplateLayer.gameObject.activeInHierarchy)
+        bool playingVisible = nameplateLayer != null && nameplateLayer.gameObject.activeInHierarchy;
+        captiveOutline.Show(playingVisible && bossActor != null ? bossActor.Captive : null);
+        if (!playingVisible)
             return;
 
         Camera view = Camera.main;
+        if (rescueWarning.gameObject.activeSelf)
+            rescueWarning.alpha = 0f;
+        if (niceSave.gameObject.activeSelf)
+            UpdateNiceSave(view);
         foreach (var (actor, model, badge) in nameplates)
         {
             bool visible = view != null && actor != null && actor.isActiveAndEnabled;
@@ -301,10 +439,22 @@ public class GameUI : MonoBehaviour
             if (visible)
             {
                 Bounds bounds = model != null ? model.bounds : new Bounds(actor.transform.position, Vector3.zero);
-                Vector3 point = GetBottomScreenPoint(view, bounds);
+                Vector3 point = GetVerticalScreenEdge(view, bounds, above: false);
                 visible = point.z >= view.nearClipPlane && point.z <= view.farClipPlane && view.pixelRect.Contains(point);
                 if (visible && RectTransformUtility.ScreenPointToLocalPointInRectangle(nameplateLayer, point, null, out Vector2 local))
                     badge.anchoredPosition = local + Vector2.down * 3f;
+
+                if (actor == bossActor && rescueWarning.gameObject.activeSelf)
+                {
+                    Vector3 top = GetVerticalScreenEdge(view, bounds, above: true);
+                    var warningParent = (RectTransform)rescueWarning.transform.parent;
+                    if (top.z >= view.nearClipPlane && top.z <= view.farClipPlane &&
+                        RectTransformUtility.ScreenPointToLocalPointInRectangle(warningParent, top, null, out Vector2 aboveBoss))
+                    {
+                        rescueWarning.rectTransform.anchoredPosition = aboveBoss + Vector2.up * 30f;
+                        rescueWarning.alpha = 1f;
+                    }
+                }
             }
 
             if (badge.gameObject.activeSelf != visible)
@@ -312,8 +462,42 @@ public class GameUI : MonoBehaviour
         }
     }
 
-    // Project the lower edge of the model even when viewed from a steep camera angle.
-    private static Vector3 GetBottomScreenPoint(Camera view, Bounds bounds)
+    public void ShowNiceSave(Vector3 worldPosition)
+    {
+        niceSaveOrigin = worldPosition;
+        bool onLeft = Random.value < 0.5f;
+        niceSaveOffset = onLeft ? new Vector2(-100f, 54f) : new Vector2(110f, 0f);
+        niceSave.rectTransform.localRotation = Quaternion.Euler(0f, 0f, onLeft ? 15f : -15f);
+        niceSaveStarted = Time.time;
+        niceSave.gameObject.SetActive(true);
+    }
+
+    private void UpdateNiceSave(Camera view)
+    {
+        const float pop = 0.22f, hold = 0.55f, fade = 0.4f;
+        float elapsed = Time.time - niceSaveStarted;
+        if (view == null || elapsed >= pop + hold + fade)
+        {
+            niceSave.gameObject.SetActive(false);
+            return;
+        }
+
+        Vector3 screen = view.WorldToScreenPoint(niceSaveOrigin);
+        if (screen.z < view.nearClipPlane ||
+            !RectTransformUtility.ScreenPointToLocalPointInRectangle(nameplateLayer, screen, null, out Vector2 origin))
+        {
+            niceSave.alpha = 0f;
+            return;
+        }
+
+        float popProgress = 1f - Mathf.Pow(1f - Mathf.Clamp01(elapsed / pop), 3f);
+        niceSave.rectTransform.anchoredPosition = origin + niceSaveOffset * popProgress;
+        niceSave.fontSize = Mathf.Lerp(16f, 38f, popProgress);
+        niceSave.alpha = 1f - Mathf.Clamp01((elapsed - pop - hold) / fade);
+    }
+
+    // Project the requested edge of the model at any camera angle.
+    private static Vector3 GetVerticalScreenEdge(Camera view, Bounds bounds, bool above)
     {
         Vector3 point = view.WorldToScreenPoint(bounds.center);
         Vector3 min = bounds.min;
@@ -325,19 +509,13 @@ public class GameUI : MonoBehaviour
                                          (i & 4) == 0 ? min.z : max.z);
             Vector3 projected = view.WorldToScreenPoint(corner);
             if (projected.z >= view.nearClipPlane)
-                point.y = Mathf.Min(point.y, projected.y);
+                point.y = above ? Mathf.Max(point.y, projected.y) : Mathf.Min(point.y, projected.y);
         }
         return point;
     }
 
     private void Update()
     {
-        if (nextGameButton != null && nextGameButton.gameObject.activeInHierarchy)
-        {
-            float pulse = 1f - Mathf.Cos(Time.unscaledTime * Mathf.PI);
-            nextGameButton.localScale = Vector3.one * (1f + 0.025f * pulse);
-        }
-
         if (announcementBanner == null || !announcementBanner.activeSelf || announcementTimer <= 0f)
             return;
 
@@ -349,12 +527,40 @@ public class GameUI : MonoBehaviour
         }
     }
 
+    public void ShowSpeedUp(string message, float duration)
+    {
+        HideAnnouncement();
+        speedUpEffect.text = message;
+        speedUpAnimation = StartCoroutine(AnimateSpeedUp(message, duration));
+    }
+
+    private IEnumerator AnimateSpeedUp(string message, float duration)
+    {
+        RectTransform effect = speedUpEffect.rectTransform;
+        float started = Time.time;
+        yield return AnimateImpact(effect, announcementText.rectTransform,
+            announcementText.fontSize / speedUpEffect.fontSize, waitForCaptures: true);
+        speedUpEffect.gameObject.SetActive(false);
+        speedUpAnimation = null;
+        ShowAnnouncement(message, SpeedUpBannerColor, Mathf.Max(0.45f, duration - (Time.time - started)));
+    }
+
+    private void StopSpeedUp()
+    {
+        if (speedUpAnimation == null)
+            return;
+        StopCoroutine(speedUpAnimation);
+        speedUpAnimation = null;
+        speedUpEffect.gameObject.SetActive(false);
+    }
+
     // Displays a banner at the top of the screen; durationSeconds <= 0 keeps it visible until hidden.
     public void ShowAnnouncement(string message, Color backgroundColor, float durationSeconds = 2.5f)
     {
         if (announcementBanner == null)
             return;
 
+        StopSpeedUp();
         announcementText.text = message;
         announcementBg.color = backgroundColor;
         announcementTimer = durationSeconds;
@@ -366,6 +572,7 @@ public class GameUI : MonoBehaviour
         if (announcementBanner == null)
             return;
 
+        StopSpeedUp();
         announcementTimer = 0f;
         announcementBanner.SetActive(false);
     }
@@ -380,9 +587,7 @@ public class GameUI : MonoBehaviour
                 rescueWarning.gameObject.SetActive(showWarning);
             if (showWarning)
             {
-                rescueWarning.text = shakeSeconds >= 0f ? "Save your friend NOW!!!" : "Save your buddy!!";
-                float y = Mathf.SmoothStep(32f, -42f, warningSeconds / 0.35f);
-                rescueWarning.rectTransform.anchoredPosition = new Vector2(0f, y);
+                rescueWarning.text = shakeSeconds >= 0f ? "Save your buddy NOWW!!!" : "Save your buddy!";
             }
         }
 
@@ -408,285 +613,28 @@ public class GameUI : MonoBehaviour
         shakingCamera.position = cameraRestPosition + shakingCamera.right * offset;
     }
 
-    // Builds the 4 rounded-square player cards in a horizontal row.
-    private void BuildPlayerSlots(GameController controller)
+    public void ShowInstructions(System.Action startMatch)
     {
-        RectTransform container = CreateRect(
-            "Player Slots",
-            cardRect,
-            new Vector2(0, -8),
-            new Vector2(952, 224)
-        );
-
-        playerSlotsRoot = container.gameObject;
-
-        const float cardSize = 220f;
-        const float spacing = 24f;
-        float totalWidth = GameController.MaxPlayers * cardSize + (GameController.MaxPlayers - 1) * spacing;
-        float startX = -totalWidth * 0.5f + cardSize * 0.5f;
-
-        for (int i = 0; i < GameController.MaxPlayers; i++)
-        {
-            int slotIndex = i;
-            Color playerColor = PlayerColors[i % PlayerColors.Length];
-            float x = startX + i * (cardSize + spacing);
-
-            RectTransform outlineRect = CreateRect(
-                $"Player {i + 1} Card",
-                container,
-                new Vector2(x, 0),
-                new Vector2(cardSize, cardSize)
-            );
-
-            Image outlineImage = outlineRect.gameObject.AddComponent<Image>();
-            outlineImage.sprite = roundedSquareSprite;
-            outlineImage.type = Image.Type.Sliced;
-            outlineImage.color = playerColor;
-
-            RectTransform fillRect = CreateRect(
-                "Fill",
-                outlineRect,
-                Vector2.zero,
-                Vector2.zero
-            );
-
-            fillRect.anchorMin = Vector2.zero;
-            fillRect.anchorMax = Vector2.one;
-            fillRect.offsetMin = new Vector2(5f, 5f);
-            fillRect.offsetMax = new Vector2(-5f, -5f);
-
-            Image fillImage = fillRect.gameObject.AddComponent<Image>();
-            fillImage.sprite = roundedSquareSprite;
-            fillImage.type = Image.Type.Sliced;
-            fillImage.color = CardIdleFill;
-            fillImage.raycastTarget = false;
-
-            TMP_Text nameText = CreateText(
-                "Player Label",
-                outlineRect,
-                new Vector2(0, 66),
-                new Vector2(190, 38),
-                24
-            );
-
-            nameText.fontStyle = FontStyles.Bold;
-            nameText.text = $"Player {i + 1}";
-
-            TMP_Text stateText = CreateText(
-                "State Label",
-                outlineRect,
-                new Vector2(0, 14),
-                new Vector2(194, 46),
-                15
-            );
-
-            stateText.text = "";
-
-            const float btnWidth = 58f;
-            const float btnHeight = 40f;
-            const float btnY = -66f;
-            const float btnStep = 66f;
-
-            Button wasdBtn = CreateOptionButton(
-                "WASD",
-                outlineRect,
-                new Vector2(-btnStep, btnY),
-                new Vector2(btnWidth, btnHeight),
-                () => controller.SelectWasd(slotIndex),
-                out Image wasdBg
-            );
-
-            TMP_Text wasdLabel = CreateText(
-                "Label",
-                wasdBtn.transform,
-                Vector2.zero,
-                new Vector2(btnWidth - 4, btnHeight - 4),
-                13
-            );
-
-            wasdLabel.fontStyle = FontStyles.Bold;
-            wasdLabel.text = "WASD";
-
-            Button arrowsBtn = CreateOptionButton(
-                "Arrows",
-                outlineRect,
-                new Vector2(0, btnY),
-                new Vector2(btnWidth, btnHeight),
-                () => controller.SelectArrows(slotIndex),
-                out Image arrowsBg
-            );
-
-            TMP_Text arrowsLabel = null;
-            Image arrowsIcon = null;
-
-            if (fontSupportsArrows)
-            {
-                arrowsLabel = CreateText(
-                    "Label",
-                    arrowsBtn.transform,
-                    Vector2.zero,
-                    new Vector2(btnWidth - 4, btnHeight - 4),
-                    13
-                );
-
-                arrowsLabel.fontStyle = FontStyles.Bold;
-                arrowsLabel.text = "↑←↓→";
-            }
-            else
-            {
-                arrowsIcon = CreateIcon(
-                    "Arrows Icon",
-                    arrowsBtn.transform,
-                    new Vector2(46, 22),
-                    arrowsIconSprite
-                );
-            }
-
-            Button phoneBtn = CreateOptionButton(
-                "Phone",
-                outlineRect,
-                new Vector2(btnStep, btnY),
-                new Vector2(btnWidth, btnHeight),
-                () => controller.SelectPhone(slotIndex),
-                out Image phoneBg
-            );
-
-            Image phoneIcon = CreateIcon(
-                "Phone Icon",
-                phoneBtn.transform,
-                new Vector2(26, 26),
-                phoneIconSprite
-            );
-
-            slotViews[i] = new PlayerSlotView
-            {
-                color = playerColor,
-                outlineImage = outlineImage,
-                fillImage = fillImage,
-                nameText = nameText,
-                stateText = stateText,
-                wasdBg = wasdBg,
-                wasdLabel = wasdLabel,
-                arrowsBg = arrowsBg,
-                arrowsLabel = arrowsLabel,
-                arrowsIcon = arrowsIcon,
-                phoneBg = phoneBg,
-                phoneIcon = phoneIcon
-            };
-        }
-    }
-
-    // Displays the start menu with the 4 player setup squares.
-    public void ShowMenu(int highScore, string instructions, PlayerSlotState[] slots)
-    {
-        ApplyMenuLayout();
-
-        ShowOverlay(
-            "BOSS SURVIVAL",
-            $"High score: {highScore}",
-            instructions,
-            "Play"
-        );
-
-        playerSlotsRoot.SetActive(true);
-        menuButton.gameObject.SetActive(false);
-        nextGameButton.gameObject.SetActive(false);
-
-        UpdatePlayerSlots(slots);
-    }
-
-    // Refreshes all 4 player square visuals (outline vs filled, button highlights, waiting text).
-    public void UpdatePlayerSlots(PlayerSlotState[] slots)
-    {
-        if (slots == null)
-            return;
-
-        playButton.interactable = System.Array.FindAll(slots, slot => slot.IsReady).Length >= GameController.MinimumPlayers;
-        int count = Mathf.Min(slotViews.Length, slots.Length);
-
-        for (int i = 0; i < count; i++)
-        {
-            PlayerSlotView view = slotViews[i];
-            PlayerSlotState slot = slots[i];
-
-            bool isSelected = slot.IsReady;
-            view.fillImage.color = isSelected ? view.color : CardIdleFill;
-            view.outlineImage.color = view.color;
-
-            switch (slot.mode)
-            {
-                case PlayerControlMode.Wasd:
-                    view.stateText.text = "WASD";
-                    break;
-                case PlayerControlMode.Arrows:
-                    view.stateText.text = "Arrow Keys";
-                    break;
-                case PlayerControlMode.WaitingForGamepad:
-                    view.stateText.text = "Waiting...";
-                    break;
-                case PlayerControlMode.RemoteGamepad:
-                    view.stateText.text = string.IsNullOrEmpty(slot.deviceLabel)
-                        ? "Connected"
-                        : slot.deviceLabel;
-                    break;
-                default:
-                    view.stateText.text = "";
-                    break;
-            }
-
-            SetOptionVisual(
-                view.wasdBg,
-                view.wasdLabel,
-                null,
-                slot.mode == PlayerControlMode.Wasd,
-                false
-            );
-
-            SetOptionVisual(
-                view.arrowsBg,
-                view.arrowsLabel,
-                view.arrowsIcon,
-                slot.mode == PlayerControlMode.Arrows,
-                false
-            );
-
-            SetOptionVisual(
-                view.phoneBg,
-                null,
-                view.phoneIcon,
-                slot.mode == PlayerControlMode.RemoteGamepad,
-                slot.mode == PlayerControlMode.WaitingForGamepad
-            );
-        }
-    }
-
-    private static void SetOptionVisual(
-        Image bg,
-        TMP_Text label,
-        Image icon,
-        bool isSelected,
-        bool isWaiting)
-    {
-        bg.color = isSelected
-            ? OptionSelectedBg
-            : (isWaiting ? OptionWaitingBg : OptionIdleBg);
-
-        Color fg = isSelected ? OptionSelectedFg : Color.white;
-
-        if (label != null)
-        {
-            label.color = fg;
-        }
-
-        if (icon != null)
-        {
-            icon.color = fg;
-        }
+        overlay.SetActive(false);
+        hud.SetActive(false);
+        RectTransform screen = CreateRect("Minigame Instructions", canvasObject.transform, Vector2.zero, Vector2.zero);
+        screen.anchorMin = Vector2.zero;
+        screen.anchorMax = Vector2.one;
+        screen.gameObject.AddComponent<MinigameInstructions>().Show(screen, startMatch);
     }
 
     // Hides the menu so only the gameplay HUD remains.
     public void ShowPlaying()
     {
+        if (captureAnimation != null)
+            StopCoroutine(captureAnimation);
+        captureAnimation = null;
+        awaitingCaptureResult = false;
+        capturesQueued = capturesShown = 0;
+        captureEffect.gameObject.SetActive(false);
+        foreach (RectTransform mark in captureMarks)
+            mark.gameObject.SetActive(false);
+
         overlay.SetActive(false);
         hud.SetActive(true);
         nameplateLayer.gameObject.SetActive(true);
@@ -702,63 +650,30 @@ public class GameUI : MonoBehaviour
         double elapsed,
         int captured)
     {
-        ApplyResultLayout();
-
         string stats = $"High score: {highScore}\nSurvived: {elapsed:0.00}s | Carried: {captured}s";
         bool won = lossReason == null;
+        awaitingCaptureResult = captureAnimation != null;
         ShowOverlay(
             won ? "You Win!" : "Game Over",
             won ? $"Score: {score}" : lossReason,
             won ? stats : $"Score: {score}\n{stats}",
-            "Play Again"
+            "Play Again",
+            revealImmediately: !awaitingCaptureResult
         );
 
-        playerSlotsRoot.SetActive(false);
-        menuButton.gameObject.SetActive(true);
         nextGameButton.gameObject.SetActive(true);
-    }
-
-    private void ApplyMenuLayout()
-    {
-        cardRect.sizeDelta = new Vector2(1040, 580);
-
-        title.rectTransform.anchoredPosition = new Vector2(0, 232);
-        scoreText.rectTransform.anchoredPosition = new Vector2(0, 182);
-        details.rectTransform.anchoredPosition = new Vector2(0, 142);
-        details.rectTransform.sizeDelta = new Vector2(960, 44);
-
-        playButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -178);
-        status.rectTransform.anchoredPosition = new Vector2(0, -238);
-        status.rectTransform.sizeDelta = new Vector2(960, 54);
-    }
-
-    private void ApplyResultLayout()
-    {
-        cardRect.sizeDelta = new Vector2(620, 490);
-
-        title.rectTransform.anchoredPosition = new Vector2(0, 185);
-        scoreText.rectTransform.anchoredPosition = new Vector2(0, 130);
-        details.rectTransform.anchoredPosition = new Vector2(0, 72);
-        details.rectTransform.sizeDelta = new Vector2(570, 78);
-
-        playButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -74);
-        menuButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -130);
-        status.rectTransform.anchoredPosition = new Vector2(0, -198);
-        status.rectTransform.sizeDelta = new Vector2(570, 70);
     }
 
     private void ShowOverlay(
         string heading,
         string score,
         string description,
-        string button)
+        string button,
+        bool revealImmediately = true)
     {
         HideAnnouncement();
         SetRescueEffects(-1f, -1f);
-
-        overlay.SetActive(true);
-        hud.SetActive(false);
-        nameplateLayer.gameObject.SetActive(false);
+        niceSave.gameObject.SetActive(false);
 
         title.text = heading;
         scoreText.text = score;
@@ -766,10 +681,25 @@ public class GameUI : MonoBehaviour
         playLabel.text = button;
         status.text = "";
 
+        if (revealImmediately)
+            RevealResultOverlay();
+    }
+
+    private void RevealResultOverlay()
+    {
+        overlay.SetActive(true);
+        hud.SetActive(false);
+        nameplateLayer.gameObject.SetActive(false);
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
 
         EventSystem.current.SetSelectedGameObject(null);
+    }
+
+    public void ShowStartError(string message)
+    {
+        ShowOverlay("Couldn’t start the round", "", message, "Try Again");
+        nextGameButton.gameObject.SetActive(false);
     }
 
     public void SetStatus(string message)
@@ -781,18 +711,20 @@ public class GameUI : MonoBehaviour
         string roundName,
         double timeLeft,
         int score,
-        int captures,
         PatrolStyle patrolStyle)
     {
-        hudText.text = $"{roundName}\nTime Left: {timeLeft:0.0}s\nScore: {score}\nCaptures: {captures}/{GameController.CaptureLimit}\nPatrol style: {patrolStyle}";
-    }
+        if (roundLabel.text != roundName || displayedScore != score || displayedPatrolStyle != patrolStyle)
+        {
+            roundLabel.text = roundName;
+            hudScore.text = $"Score: {score}";
+            patrolLabel.text = $"Patrol Style: <color=#FFDC40>{patrolStyle}</color>";
+            displayedScore = score;
+            displayedPatrolStyle = patrolStyle;
 
-    private static bool CheckFontSupportsArrows(TMP_FontAsset font)
-    {
-        return font.HasCharacter('↑', true) &&
-               font.HasCharacter('←', true) &&
-               font.HasCharacter('↓', true) &&
-               font.HasCharacter('→', true);
+            float textWidth = Mathf.Max(roundLabel.preferredWidth, hudScore.preferredWidth, patrolLabel.preferredWidth);
+            roundStats.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Ceil(textWidth) + 2f * StatPadding);
+        }
+        timerLabel.text = $"{timeLeft:0.0}";
     }
 
     private static void EnsureEventSystem()
@@ -827,337 +759,13 @@ public class GameUI : MonoBehaviour
         module.enabled = true;
     }
 
-    private static RectTransform CreateRect(
-        string name,
-        Transform parent,
-        Vector2 position,
-        Vector2 size)
+    protected override void OnDestroy()
     {
-        RectTransform rect = new GameObject(
-            name,
-            typeof(RectTransform)
-        ).GetComponent<RectTransform>();
-
-        rect.SetParent(parent, false);
-        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = position;
-        rect.sizeDelta = size;
-
-        return rect;
-    }
-
-    private static TMP_Text CreateText(
-        string name,
-        Transform parent,
-        Vector2 position,
-        Vector2 size,
-        float fontSize)
-    {
-        TextMeshProUGUI text = CreateRect(
-            name,
-            parent,
-            position,
-            size
-        ).gameObject.AddComponent<TextMeshProUGUI>();
-
-        text.font = TMP_Settings.defaultFontAsset;
-        text.fontSize = fontSize;
-        text.alignment = TextAlignmentOptions.Center;
-        text.color = Color.white;
-        text.raycastTarget = false;
-        text.richText = false;
-
-        return text;
-    }
-
-    private static Image CreateIcon(
-        string name,
-        Transform parent,
-        Vector2 size,
-        Sprite sprite)
-    {
-        Image image = CreateRect(
-            name,
-            parent,
-            Vector2.zero,
-            size
-        ).gameObject.AddComponent<Image>();
-
-        image.sprite = sprite;
-        image.preserveAspect = true;
-        image.color = Color.white;
-        image.raycastTarget = false;
-
-        return image;
-    }
-
-    private Button CreateButton(
-        string label,
-        Transform parent,
-        float y,
-        float width,
-        float height,
-        UnityAction action,
-        out TMP_Text text)
-    {
-        RectTransform rect = CreateRect(
-            label,
-            parent,
-            new Vector2(0, y),
-            new Vector2(width, height)
-        );
-
-        Image image = rect.gameObject.AddComponent<Image>();
-        image.sprite = roundedSquareSprite;
-        image.type = Image.Type.Sliced;
-        image.color = new Color(0.16f, 0.45f, 0.43f);
-
-        Button button = rect.gameObject.AddComponent<Button>();
-        button.targetGraphic = image;
-        button.navigation = new Navigation { mode = Navigation.Mode.None };
-        button.onClick.AddListener(action);
-
-        text = CreateText(
-            "Label",
-            rect,
-            Vector2.zero,
-            new Vector2(width - 20, height - 4),
-            22
-        );
-
-        text.text = label;
-
-        return button;
-    }
-
-    private Button CreateOptionButton(
-        string name,
-        Transform parent,
-        Vector2 position,
-        Vector2 size,
-        UnityAction action,
-        out Image background)
-    {
-        RectTransform rect = CreateRect(name, parent, position, size);
-
-        background = rect.gameObject.AddComponent<Image>();
-        background.sprite = roundedSquareSprite;
-        background.type = Image.Type.Sliced;
-        background.color = OptionIdleBg;
-
-        Button button = rect.gameObject.AddComponent<Button>();
-        button.targetGraphic = background;
-        button.navigation = new Navigation { mode = Navigation.Mode.None };
-        button.onClick.AddListener(action);
-
-        return button;
-    }
-
-    private Sprite CreateRoundedRectSprite(int size, float radius)
-    {
-        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
-        {
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp
-        };
-
-        float half = size * 0.5f;
-        float innerHalf = half - radius;
-        Color[] pixels = new Color[size * size];
-
-        for (int y = 0; y < size; y++)
-        {
-            float py = Mathf.Abs(y + 0.5f - half) - innerHalf;
-
-            for (int x = 0; x < size; x++)
-            {
-                float px = Mathf.Abs(x + 0.5f - half) - innerHalf;
-                float outside = Mathf.Sqrt(
-                    Mathf.Max(px, 0f) * Mathf.Max(px, 0f) +
-                    Mathf.Max(py, 0f) * Mathf.Max(py, 0f)
-                );
-
-                float inside = Mathf.Min(Mathf.Max(px, py), 0f);
-                float signedDist = outside + inside - radius;
-                float alpha = Mathf.Clamp01(0.5f - signedDist);
-
-                pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
-            }
-        }
-
-        tex.SetPixels(pixels);
-        tex.Apply();
-
-        float border = radius + 2f;
-        Sprite sprite = Sprite.Create(
-            tex,
-            new Rect(0, 0, size, size),
-            new Vector2(0.5f, 0.5f),
-            100f,
-            0,
-            SpriteMeshType.FullRect,
-            new Vector4(border, border, border, border)
-        );
-
-        generatedAssets.Add(tex);
-        generatedAssets.Add(sprite);
-        return sprite;
-    }
-
-    private Sprite CreatePhoneIconSprite(int size)
-    {
-        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
-        {
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp
-        };
-
-        Color[] pixels = new Color[size * size];
-        float cx = size * 0.5f;
-        float cy = size * 0.5f;
-
-        for (int y = 0; y < size; y++)
-        {
-            for (int x = 0; x < size; x++)
-            {
-                float px = x + 0.5f;
-                float py = y + 0.5f;
-
-                float outerDist = RoundedBoxSdf(px - cx, py - cy, 11f, 18f, 3.5f);
-                float innerDist = RoundedBoxSdf(px - cx, py - cy, 8.5f, 15.5f, 1.5f);
-
-                bool isFrame = outerDist <= 0f && innerDist >= 0f;
-                bool isSpeaker = Mathf.Abs(px - cx) <= 3.5f && Mathf.Abs(py - (cy + 12.2f)) <= 0.9f;
-                bool isHomeBar = Mathf.Abs(px - cx) <= 3.5f && Mathf.Abs(py - (cy - 12.5f)) <= 1.0f;
-
-                float alpha = (isFrame || isSpeaker || isHomeBar) ? 1f : 0f;
-                pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
-            }
-        }
-
-        tex.SetPixels(pixels);
-        tex.Apply();
-
-        Sprite sprite = Sprite.Create(
-            tex,
-            new Rect(0, 0, size, size),
-            new Vector2(0.5f, 0.5f),
-            100f
-        );
-
-        generatedAssets.Add(tex);
-        generatedAssets.Add(sprite);
-        return sprite;
-    }
-
-    private Sprite CreateArrowsIconSprite(int width, int height)
-    {
-        Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false)
-        {
-            filterMode = FilterMode.Bilinear,
-            wrapMode = TextureWrapMode.Clamp
-        };
-
-        Color[] pixels = new Color[width * height];
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            pixels[i] = Color.clear;
-        }
-
-        DrawArrow(pixels, width, height, 8, height / 2, Vector2Int.up);
-        DrawArrow(pixels, width, height, 24, height / 2, Vector2Int.left);
-        DrawArrow(pixels, width, height, 40, height / 2, Vector2Int.down);
-        DrawArrow(pixels, width, height, 56, height / 2, Vector2Int.right);
-
-        tex.SetPixels(pixels);
-        tex.Apply();
-
-        Sprite sprite = Sprite.Create(
-            tex,
-            new Rect(0, 0, width, height),
-            new Vector2(0.5f, 0.5f),
-            100f
-        );
-
-        generatedAssets.Add(tex);
-        generatedAssets.Add(sprite);
-        return sprite;
-    }
-
-    private static void DrawArrow(
-        Color[] pixels,
-        int width,
-        int height,
-        int cx,
-        int cy,
-        Vector2Int dir)
-    {
-        for (int step = -5; step <= 5; step++)
-        {
-            int px = cx + dir.x * step;
-            int py = cy + dir.y * step;
-            SetThickPixel(pixels, width, height, px, py);
-        }
-
-        Vector2Int perp = new Vector2Int(-dir.y, dir.x);
-        int tipX = cx + dir.x * 5;
-        int tipY = cy + dir.y * 5;
-
-        for (int head = 1; head <= 4; head++)
-        {
-            int bx = tipX - dir.x * head;
-            int by = tipY - dir.y * head;
-
-            SetThickPixel(pixels, width, height, bx + perp.x * head, by + perp.y * head);
-            SetThickPixel(pixels, width, height, bx - perp.x * head, by - perp.y * head);
-        }
-    }
-
-    private static void SetThickPixel(Color[] pixels, int width, int height, int x, int y)
-    {
-        for (int dy = 0; dy <= 1; dy++)
-        {
-            for (int dx = 0; dx <= 1; dx++)
-            {
-                int px = x + dx;
-                int py = y + dy;
-
-                if (px >= 0 && px < width && py >= 0 && py < height)
-                {
-                    pixels[py * width + px] = Color.white;
-                }
-            }
-        }
-    }
-
-    private static float RoundedBoxSdf(float x, float y, float halfW, float halfH, float radius)
-    {
-        float qx = Mathf.Abs(x) - (halfW - radius);
-        float qy = Mathf.Abs(y) - (halfH - radius);
-
-        float outside = Mathf.Sqrt(
-            Mathf.Max(qx, 0f) * Mathf.Max(qx, 0f) +
-            Mathf.Max(qy, 0f) * Mathf.Max(qy, 0f)
-        );
-
-        return outside + Mathf.Min(Mathf.Max(qx, qy), 0f) - radius;
-    }
-
-    private void OnDestroy()
-    {
+        captiveOutline.Dispose();
         if (canvasObject != null)
-        {
             Destroy(canvasObject);
-        }
-
-        for (int i = 0; i < generatedAssets.Count; i++)
-        {
-            if (generatedAssets[i] != null)
-            {
-                Destroy(generatedAssets[i]);
-            }
-        }
-
-        generatedAssets.Clear();
+        base.OnDestroy();
     }
+
+    private void OnDisable() => captiveOutline.Show(null);
 }

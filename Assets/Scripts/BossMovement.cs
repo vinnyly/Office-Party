@@ -98,9 +98,25 @@ public class BossMovement : MonoBehaviour
 
     public void Release()
     {
+        ReleaseCaptive(Vector2Int.zero);
+    }
+
+    public void Rescue(PlayerMovement rescuer, Vector3 awayFromRescuer)
+    {
+        if (Mathf.Approximately(awayFromRescuer.x, 0f) && Mathf.Approximately(awayFromRescuer.z, 0f))
+            awayFromRescuer = Facing.forward;
+        Vector2Int direction = Mathf.Abs(awayFromRescuer.x) > Mathf.Abs(awayFromRescuer.z)
+            ? (awayFromRescuer.x > 0f ? Vector2Int.right : Vector2Int.left)
+            : (awayFromRescuer.z > 0f ? Vector2Int.up : Vector2Int.down);
+        rescuer.StopAtBoss(grid.WorldToCell(transform.position), direction);
+        ReleaseCaptive(direction);
+    }
+
+    private void ReleaseCaptive(Vector2Int direction)
+    {
         if (Captive == null)
             return;
-        Captive.DropAt(grid.WorldToCell(transform.position));
+        Captive.DropAt(grid.WorldToCell(transform.position), direction);
         Captive = null;
         if (characterAnimator != null)
             characterAnimator.runtimeAnimatorController = normalController;

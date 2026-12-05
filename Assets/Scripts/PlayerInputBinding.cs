@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using UnityEngine.SceneManagement;
 
 public enum PlayerControlMode
 {
@@ -23,11 +24,61 @@ public struct PlayerSlotState
         mode == PlayerControlMode.Arrows ||
         mode == PlayerControlMode.RemoteGamepad;
 
+    public bool IsDeviceAvailable => mode != PlayerControlMode.RemoteGamepad ||
+        InputSystem.GetDeviceById(gamepadDeviceId) is Gamepad;
+
     public void Clear()
     {
         mode = PlayerControlMode.None;
         gamepadDeviceId = InputDevice.InvalidDeviceId;
         deviceLabel = "";
+    }
+}
+
+public static class PlayerSelectionSession
+{
+    public enum IntroScreen
+    {
+        Cutscene,
+        PlayerSelect,
+        MainMenu
+    }
+
+    private static PlayerSlotState[] confirmed;
+    private static IntroScreen requestedScreen;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void Reset()
+    {
+        confirmed = null;
+        requestedScreen = IntroScreen.Cutscene;
+    }
+
+    public static void Save(PlayerSlotState[] slots)
+    {
+        confirmed = (PlayerSlotState[])slots.Clone();
+        for (int i = 0; i < confirmed.Length; i++)
+            if (!confirmed[i].IsReady) confirmed[i].Clear();
+    }
+
+    public static bool CopyTo(PlayerSlotState[] slots)
+    {
+        if (confirmed == null) return false;
+        confirmed.CopyTo(slots, 0);
+        return true;
+    }
+
+    public static void OpenInIntro(IntroScreen screen)
+    {
+        requestedScreen = screen;
+        SceneManager.LoadSceneAsync("Intro Cutscene Outside");
+    }
+
+    public static IntroScreen TakeRequestedScreen()
+    {
+        IntroScreen screen = requestedScreen;
+        requestedScreen = IntroScreen.Cutscene;
+        return screen;
     }
 }
 
