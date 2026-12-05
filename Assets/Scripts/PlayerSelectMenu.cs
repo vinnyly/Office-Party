@@ -6,6 +6,10 @@ using UnityEngine.UI;
 
 public sealed class PlayerSelectMenu : OfficeMenuUI
 {
+    private const string RemoteGamepadUrl = "https://remotegamepad.com/pc/";
+    private const float PhoneGuideWidth = 352f;
+    private const float PhoneGuideMargin = 16f;
+
     private class PlayerSlotView
     {
         public Color color;
@@ -28,6 +32,7 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
     private Camera view;
     private BoxCollider platform;
     private Button playButton;
+    private RectTransform phoneGuide;
     private float authoredFov;
     private Vector2 layoutSize;
     private float layoutAspect;
@@ -58,22 +63,67 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
         }
 
         BuildPlayerSlots();
-        playButton = CreateButton("Play", canvasRect, 0f, 260f, 48f, () =>
+        playButton = CreateButton("Continue", canvasRect, 0f, 260f, 48f, () =>
         {
             if (!playButton.interactable) return;
             PlayerSelectionSession.Save(slots);
             // Keep the outgoing menu visible behind the falling loading screen.
             if (play()) enabled = false;
-        }, out _);
+        }, out TMP_Text continueLabel);
+        continueLabel.fontSize = 28f;
         RectTransform playRect = playButton.image.rectTransform;
         playRect.anchorMin = playRect.anchorMax = new Vector2(0.5f, 0.075f);
-        TMP_Text hint = CreateText("Player Count Hint", canvasRect, new Vector2(0f, 64f), new Vector2(260f, 28f), 20f);
+        TMP_Text hint = CreateText("Player Count Hint", canvasRect, new Vector2(0f, 40f), new Vector2(260f, 28f), 20f);
         hint.rectTransform.anchorMin = hint.rectTransform.anchorMax = playRect.anchorMin;
         hint.rectTransform.pivot = new Vector2(0.5f, 0f);
         hint.text = $"{GameController.MinimumPlayers}+ players to start";
+        BuildPhoneGuide();
         LayoutCards();
         Refresh();
         InputSystem.onDeviceChange += OnDeviceChange;
+    }
+
+    private void BuildPhoneGuide()
+    {
+        phoneGuide = CreateRect("Phone Controller Guide", canvasRect, Vector2.zero, Vector2.zero);
+        phoneGuide.anchorMin = phoneGuide.anchorMax = phoneGuide.pivot = new Vector2(1f, 0f);
+        Image background = phoneGuide.gameObject.AddComponent<Image>();
+        OfficeUITheme.StylePanel(background, 6);
+        background.raycastTarget = false;
+
+        float top = 12f;
+        AddPhoneGuideLine("Title", "How to Use Phone Controller", 23f, 12f, ref top);
+        AddPhoneGuideLine("PC Setup", "1. Download app on device", 15f, 12f, ref top);
+        TMP_Text link = AddPhoneGuideLine("PC Download Link", RemoteGamepadUrl, 15f, 28f, ref top);
+        link.color = OfficeUITheme.Amber;
+        link.fontStyle = FontStyles.Underline;
+        link.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Ceil(link.preferredWidth) + 2f);
+        link.raycastTarget = true;
+        Button download = link.gameObject.AddComponent<Button>();
+        download.targetGraphic = link;
+        ColorBlock colors = download.colors;
+        colors.highlightedColor = new Color(0.92f, 0.92f, 0.92f);
+        download.colors = colors;
+        download.onClick.AddListener(() => Application.OpenURL(RemoteGamepadUrl));
+        AddPhoneGuideLine("Phone Setup", "2. Download app on phone: Remote Gamepad (Android/iOS).", 15f, 12f, ref top);
+        AddPhoneGuideLine("Wi-Fi Setup", "3. Ensure device and phone are same Wi-Fi. Use device/phone hotspot if Wi-Fi has issues.", 15f, 12f, ref top);
+        AddPhoneGuideLine("Connect", "4. Connect via app instructions and use default control.", 15f, 12f, ref top);
+        AddPhoneGuideLine("Join", "5. Click Phone icon and move joystick to join", 15f, 12f, ref top);
+        phoneGuide.sizeDelta = new Vector2(PhoneGuideWidth, top + 8f);
+    }
+
+    private TMP_Text AddPhoneGuideLine(string name, string text, float fontSize, float inset, ref float top)
+    {
+        float width = PhoneGuideWidth - inset - 12f;
+        TMP_Text label = CreateText(name, phoneGuide, new Vector2(inset, -top), new Vector2(width, 0f), fontSize);
+        label.text = text;
+        label.alignment = TextAlignmentOptions.TopLeft;
+        RectTransform rect = label.rectTransform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
+        float height = Mathf.Ceil(label.GetPreferredValues(text, width, Mathf.Infinity).y);
+        rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+        top += height + 4f;
+        return label;
     }
 
     private Vector3 SlotPosition(int index)
@@ -107,6 +157,16 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
             card.anchorMin = card.anchorMax = new Vector2(x, 0.97f);
             card.localScale = Vector3.one * scale;
         }
+
+        // Keep the right-aligned guide clear of Continue and the hint on narrow screens.
+        bool sharesBottomRow = size.x * 0.5f - PhoneGuideMargin >= PhoneGuideWidth + 146f;
+        float guideBottom = sharesBottomRow ? PhoneGuideMargin : size.y * 0.075f + 78f;
+        float guideHeight = size.y * 0.43f - guideBottom;
+        float guideScale = Mathf.Clamp01(Mathf.Min(
+            (size.x - 2f * PhoneGuideMargin) / PhoneGuideWidth,
+            guideHeight / phoneGuide.sizeDelta.y));
+        phoneGuide.anchoredPosition = new Vector2(-PhoneGuideMargin, guideBottom);
+        phoneGuide.localScale = Vector3.one * guideScale;
     }
 
     private void Choose(int index, PlayerControlMode mode)

@@ -32,18 +32,20 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         TMP_Text title = AddText("Title", panel, "Avoid the Boss", 54f);
         SetRegion(title.rectTransform, 0.05f, 0.80f, 0.95f, 0.97f);
 
-        RectTransform chase = AddDemo(Region("Chase", panel, 0.06f, 0.24f, 0.48f, 0.79f),
+        RectTransform chase = AddDemo(Region("Chase", panel, 0.055f, 0.24f, 0.335f, 0.79f),
             "Run away from your boss!");
         chaseBoss = AddActor(chase, "Boss", BossColor, 1.2f);
         runner = AddActor(chase, "Worker", PlayerColors[0], 1f);
 
-        RectTransform rescue = AddDemo(Region("Rescue", panel, 0.52f, 0.24f, 0.94f, 0.79f),
+        RectTransform rescue = AddDemo(Region("Rescue", panel, 0.36f, 0.24f, 0.64f, 0.79f),
             "Save your coworker!");
         rescueBoss = AddActor(rescue, "Boss", BossColor, 1.2f);
         coworker = AddActor(rescue, "Coworker", PlayerColors[0], 1f);
         rescuer = AddActor(rescue, "Rescuer", PlayerColors[2], 1f);
 
-        play = CreateButton("Play", panel, 0f, 230f, 44f,
+        AddControls(Region("Controls", panel, 0.665f, 0.24f, 0.945f, 0.79f));
+
+        play = CreateButton("Start Game", panel, 0f, 230f, 44f,
             () => StartCoroutine(FallOut(startMatch)), out _);
         RectTransform playRect = (RectTransform)play.transform;
         playRect.anchorMin = playRect.anchorMax = new Vector2(0.5f, 0.12f);
@@ -66,19 +68,49 @@ internal sealed class MinigameInstructions : OfficeMenuUI
 
     private RectTransform AddDemo(RectTransform column, string caption)
     {
-        TMP_Text label = AddText("Caption", column, caption, 23f);
-        SetRegion(label.rectTransform, 0f, 0f, 1f, 0.23f);
-
-        // Fit the animated illustration to a 4:3 viewport at any screen aspect ratio.
-        RectTransform viewport = Region("Demo Viewport", column, 0f, 0.25f, 1f, 1f);
-        RectTransform demo = CreateRect("Demo", viewport, Vector2.zero, Vector2.zero);
-        AspectRatioFitter aspect = demo.gameObject.AddComponent<AspectRatioFitter>();
-        aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-        aspect.aspectRatio = 4f / 3f;
-        AddShape(demo, new Color32(36, 39, 43, 255));
+        RectTransform demo = AddInstructionTile(column, caption);
         AddShape(Region("Upper Desk", demo, 0.12f, 0.76f, 0.42f, 0.89f), new Color32(89, 71, 60, 255));
         AddShape(Region("Lower Desk", demo, 0.60f, 0.10f, 0.88f, 0.23f), new Color32(89, 71, 60, 255));
         return demo;
+    }
+
+    private void AddControls(RectTransform column)
+    {
+        RectTransform tile = AddInstructionTile(column, "Hold or click to move!");
+        const float keyWidth = 0.105f;
+        const float keyHeight = 0.14f;
+        const float keyStep = 0.124f;
+        const float center = 0.31f;
+
+        for (int i = -1; i <= 1; i++)
+        {
+            float x = center + i * keyStep;
+            AddShape(Region("Key", tile, x - keyWidth * 0.5f, 0.34f, x + keyWidth * 0.5f, 0.34f + keyHeight),
+                OfficeUITheme.Ink);
+        }
+        AddShape(Region("Upper Key", tile, center - keyWidth * 0.5f, 0.51f,
+            center + keyWidth * 0.5f, 0.51f + keyHeight), OfficeUITheme.Ink);
+
+        AddShape(Region("Joystick Base", tile, 0.63f, 0.34f, 0.89f, 0.44f), OfficeUITheme.Ink);
+        RectTransform shaft = Region("Joystick Shaft", tile, 0.744f, 0.42f, 0.789f, 0.65f);
+        shaft.localRotation = Quaternion.Euler(0f, 0f, -13f);
+        AddShape(shaft, OfficeUITheme.Ink);
+        Sprite ball = CreateRoundedRectSprite(48, 23.5f);
+        AddShape(Region("Joystick Knob", tile, 0.722f, 0.545f, 0.842f, 0.705f), OfficeUITheme.Amber, ball);
+    }
+
+    private RectTransform AddInstructionTile(RectTransform column, string caption)
+    {
+        TMP_Text label = AddText("Caption", column, caption, 23f);
+        SetRegion(label.rectTransform, 0f, 0f, 1f, 0.23f);
+
+        RectTransform viewport = Region("Tile Viewport", column, 0f, 0.25f, 1f, 1f);
+        RectTransform tile = CreateRect("Tile", viewport, Vector2.zero, Vector2.zero);
+        AspectRatioFitter aspect = tile.gameObject.AddComponent<AspectRatioFitter>();
+        aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        aspect.aspectRatio = 4f / 3f;
+        AddShape(tile, new Color32(36, 39, 43, 255));
+        return tile;
     }
 
     private RectTransform AddActor(RectTransform parent, string name, Color color, float scale)
@@ -90,11 +122,11 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         return actor;
     }
 
-    private void AddShape(RectTransform rect, Color color)
+    private void AddShape(RectTransform rect, Color color, Sprite sprite = null)
     {
         Image image = rect.gameObject.AddComponent<Image>();
-        image.sprite = roundedSquareSprite;
-        image.type = Image.Type.Sliced;
+        image.sprite = sprite == null ? roundedSquareSprite : sprite;
+        image.type = sprite == null ? Image.Type.Sliced : Image.Type.Simple;
         image.color = color;
         image.raycastTarget = false;
     }

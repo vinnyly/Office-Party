@@ -48,6 +48,8 @@ public class BossMovement : MonoBehaviour
     private double canRetargetAt;
 
     private readonly List<Vector2Int> patrol = new List<Vector2Int>();
+    private readonly Queue<Vector2Int> frontier = new Queue<Vector2Int>(BoardGrid.Size * BoardGrid.Size);
+    private readonly Dictionary<Vector2Int, int[,]> patrolDistances = new Dictionary<Vector2Int, int[,]>();
     private int patrolIndex;
 
     private static readonly Vector2Int[] Directions =
@@ -64,6 +66,7 @@ public class BossMovement : MonoBehaviour
     public float CurrentSpeed => currentCellsPerSecond;
 
     public PlayerMovement Captive { get; private set; }
+    internal bool OccupiesCell(Vector2Int cell) => cell == currentCell || (stepInProgress && cell == destinationCell);
     public Transform Facing => characterAnimator != null ? characterAnimator.transform : transform;
     private RuntimeAnimatorController normalController;
     private System.Random escapeRandom;
@@ -223,6 +226,8 @@ public class BossMovement : MonoBehaviour
         int seed,
         float initialSpeed)
     {
+        if (grid != board)
+            patrolDistances.Clear();
         grid = board;
         players = trackedPlayers;
 
@@ -313,7 +318,7 @@ public class BossMovement : MonoBehaviour
     }
 
     // Each beat covers one adjacent tile and includes a pause at its center.
-    public void Tick(float deltaTime)
+    public void Tick(float deltaTime, float? movementSpeed = null)
     {
         if (deltaTime <= 0f)
             return;
@@ -335,7 +340,7 @@ public class BossMovement : MonoBehaviour
         }
 
         Vector3 previousPosition = transform.position;
-        stepProgress += currentCellsPerSecond * deltaTime;
+        stepProgress += (movementSpeed ?? currentCellsPerSecond) * deltaTime;
         transform.position = Vector3.Lerp(
             GetPosition(currentCell),
             targetPosition,
@@ -410,7 +415,7 @@ public class BossMovement : MonoBehaviour
         return false;
     }
 
-    private bool IsVisible(PlayerMovement player)
+    internal bool IsVisible(PlayerMovement player)
     {
         return player != null && player.isActiveAndEnabled && !player.IsCaptured && HasLineOfSight(player.Position);
     }
@@ -474,49 +479,50 @@ public class BossMovement : MonoBehaviour
         return true;
     }
 
-    // Uses breadth-first search to find one step along a shortest valid path.
+    // Directions keeps the original tie order when two shortest paths are available.
     private Vector2Int FindNextStep(Vector2Int goal)
     {
-        if (currentCell == goal)
+        if (currentCell == goal || !grid.IsWalkable(goal))
             return currentCell;
 
-        Queue<Vector2Int> frontier = new Queue<Vector2Int>();
+        if (!patrolDistances.TryGetValue(goal, out int[,] distances))
+        {
+            distances = BuildPatrolDistances(goal);
+            patrolDistances.Add(goal, distances);
+        }
 
-        Dictionary<Vector2Int, Vector2Int> previous =
-            new Dictionary<Vector2Int, Vector2Int>();
+        int distance = distances[currentCell.x, currentCell.y];
+        foreach (Vector2Int direction in Directions)
+        {
+            Vector2Int next = currentCell + direction;
+            if (grid.IsWalkable(next) && distances[next.x, next.y] == distance - 1)
+                return next;
+        }
+        return currentCell;
+    }
 
-        frontier.Enqueue(currentCell);
-        previous[currentCell] = currentCell;
+    // The boss uses fixed corridors. Round 2 props affect only player walkability.
+    private int[,] BuildPatrolDistances(Vector2Int goal)
+    {
+        var distances = new int[BoardGrid.Size, BoardGrid.Size];
+        distances[goal.x, goal.y] = 1; // Zero represents an unvisited cell.
+        frontier.Enqueue(goal);
 
         while (frontier.Count > 0)
         {
             Vector2Int cell = frontier.Dequeue();
-
-            if (cell == goal)
-            {
-                Vector2Int next = goal;
-
-                while (previous[next] != currentCell)
-                {
-                    next = previous[next];
-                }
-
-                return next;
-            }
-
+            int nextDistance = distances[cell.x, cell.y] + 1;
             foreach (Vector2Int direction in Directions)
             {
                 Vector2Int next = cell + direction;
-
-                if (!grid.IsWalkable(next) || previous.ContainsKey(next))
+                if (!grid.IsWalkable(next) || distances[next.x, next.y] != 0)
                     continue;
 
-                previous[next] = cell;
+                distances[next.x, next.y] = nextDistance;
                 frontier.Enqueue(next);
             }
         }
-
-        return currentCell;
+        return distances;
     }
 
     // Positions the boss's pivot at the correct height above a cell.

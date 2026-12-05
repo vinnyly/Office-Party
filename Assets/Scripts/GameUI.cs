@@ -18,11 +18,25 @@ public class GameUI : OfficeMenuUI
     private GameObject canvasObject;
     private GameObject overlay;
     private GameObject pauseOverlay;
-    private Button pausePlayerSelect;
+    private Button pauseNextGame;
     private GameObject hud;
     private RectTransform nameplateLayer;
-    private readonly List<(Behaviour actor, Renderer model, RectTransform badge)> nameplates =
-        new List<(Behaviour, Renderer, RectTransform)>(GameController.MaxPlayers + 1);
+    private sealed class Nameplate
+    {
+        public Behaviour actor;
+        public Renderer model;
+        public RectTransform badge;
+        public Bounds relativeBounds;
+        public Bounds? lastBounds;
+        public bool followWhileDisabled;
+    }
+
+    private readonly List<Nameplate> nameplates = new List<Nameplate>(GameController.MaxPlayers + 1);
+    private Matrix4x4 lastViewProjection;
+    private Matrix4x4 lastLabelTransform;
+    private Rect lastViewport;
+    private Vector2 lastClipPlanes;
+    private Vector3 bossScreenTop;
     private GameObject announcementBanner;
     private Image announcementBg;
     private TMP_Text announcementText;
@@ -47,8 +61,9 @@ public class GameUI : OfficeMenuUI
     private TMP_Text hudScore;
     private TMP_Text patrolLabel;
     private RectTransform roundStats;
-    private int displayedScore;
-    private PatrolStyle displayedPatrolStyle;
+    private int displayedScore = -1;
+    private PatrolStyle? displayedPatrolStyle;
+    private double displayedTime = double.NaN;
     private TMP_Text timerLabel;
     private RectTransform captureEffect;
     private readonly RectTransform[] captureMarks = new RectTransform[GameController.CaptureLimit];
@@ -219,15 +234,19 @@ public class GameUI : OfficeMenuUI
         pauseOverlay = root.gameObject;
         pauseOverlay.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.65f);
 
-        RectTransform card = CreateRect("Pause Card", root, Vector2.zero, new Vector2(420f, 264f));
+        RectTransform card = CreateRect("Pause Card", root, Vector2.zero, new Vector2(420f, 330f));
         OfficeUITheme.StylePanel(card.gameObject.AddComponent<Image>(), 6);
-        TMP_Text heading = CreateText("Title", card, new Vector2(0f, 74f), new Vector2(380f, 64f), 54f);
+        TMP_Text heading = CreateText("Title", card, new Vector2(0f, 107f), new Vector2(380f, 64f), 54f);
         heading.text = "Paused";
 
-        pausePlayerSelect = CreateButton("Player Select", card, 0f, 300f, 50f, controller.ShowMenu, out _);
-        Button mainMenu = CreateButton("Main Menu", card, -66f, 300f, 50f, controller.ShowMainMenu, out _);
-        pausePlayerSelect.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnDown = mainMenu };
-        mainMenu.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = pausePlayerSelect };
+        pauseNextGame = CreateButton("Next Game", card, 33f, 360f, 50f, controller.LoadNextGame, out _);
+        Button playerSelect = CreateButton("Player Select", card, -31f, 360f, 46f, controller.ShowMenu, out TMP_Text playerLabel);
+        Button mainMenu = CreateButton("Main Menu", card, -87f, 360f, 46f, controller.ShowMainMenu, out TMP_Text mainLabel);
+        OfficeUITheme.StyleWhiteResultButton(playerSelect, playerLabel);
+        OfficeUITheme.StyleWhiteResultButton(mainMenu, mainLabel);
+        pauseNextGame.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnDown = playerSelect };
+        playerSelect.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = pauseNextGame, selectOnDown = mainMenu };
+        mainMenu.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = playerSelect };
         pauseOverlay.SetActive(false);
     }
 
@@ -235,7 +254,7 @@ public class GameUI : OfficeMenuUI
     {
         pauseOverlay.SetActive(visible);
         if (visible)
-            pausePlayerSelect.Select();
+            pauseNextGame.Select();
         else
             EventSystem.current?.SetSelectedGameObject(null);
     }
@@ -415,7 +434,7 @@ public class GameUI : OfficeMenuUI
         Renderer model = actor.GetComponentInChildren<SkinnedMeshRenderer>(true);
         if (model == null)
             model = actor.GetComponent<Renderer>();
-        nameplates.Add((actor, model, badge));
+        nameplates.Add(new Nameplate { actor = actor, model = model, badge = badge });
     }
 
     private void LateUpdate()
@@ -426,40 +445,75 @@ public class GameUI : OfficeMenuUI
             return;
 
         Camera view = Camera.main;
-        if (rescueWarning.gameObject.activeSelf)
-            rescueWarning.alpha = 0f;
+        bool viewChanged = HasLabelViewChanged(view);
         if (niceSave.gameObject.activeSelf)
             UpdateNiceSave(view);
-        foreach (var (actor, model, badge) in nameplates)
+        foreach (Nameplate label in nameplates)
+            UpdateNameplate(label, view, viewChanged);
+
+        if (rescueWarning.gameObject.activeSelf)
         {
-            bool visible = view != null && actor != null && actor.isActiveAndEnabled;
-            if (visible && model != null)
-                visible = model.enabled && model.gameObject.activeInHierarchy;
-
-            if (visible)
+            var parent = (RectTransform)rescueWarning.transform.parent;
+            if (view != null && bossScreenTop.z >= view.nearClipPlane && bossScreenTop.z <= view.farClipPlane &&
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, bossScreenTop, null, out Vector2 local))
             {
-                Bounds bounds = model != null ? model.bounds : new Bounds(actor.transform.position, Vector3.zero);
-                Vector3 point = GetVerticalScreenEdge(view, bounds, above: false);
-                visible = point.z >= view.nearClipPlane && point.z <= view.farClipPlane && view.pixelRect.Contains(point);
-                if (visible && RectTransformUtility.ScreenPointToLocalPointInRectangle(nameplateLayer, point, null, out Vector2 local))
-                    badge.anchoredPosition = local + Vector2.down * 3f;
-
-                if (actor == bossActor && rescueWarning.gameObject.activeSelf)
-                {
-                    Vector3 top = GetVerticalScreenEdge(view, bounds, above: true);
-                    var warningParent = (RectTransform)rescueWarning.transform.parent;
-                    if (top.z >= view.nearClipPlane && top.z <= view.farClipPlane &&
-                        RectTransformUtility.ScreenPointToLocalPointInRectangle(warningParent, top, null, out Vector2 aboveBoss))
-                    {
-                        rescueWarning.rectTransform.anchoredPosition = aboveBoss + Vector2.up * 30f;
-                        rescueWarning.alpha = 1f;
-                    }
-                }
+                rescueWarning.rectTransform.anchoredPosition = local + Vector2.up * 30f;
+                rescueWarning.alpha = 1f;
             }
-
-            if (badge.gameObject.activeSelf != visible)
-                badge.gameObject.SetActive(visible);
+            else
+                rescueWarning.alpha = 0f;
         }
+    }
+
+    private bool HasLabelViewChanged(Camera view)
+    {
+        if (view == null)
+            return true;
+
+        Matrix4x4 viewProjection = view.projectionMatrix * view.worldToCameraMatrix;
+        Matrix4x4 labelTransform = nameplateLayer.worldToLocalMatrix;
+        Rect viewport = view.pixelRect;
+        Vector2 clipPlanes = new Vector2(view.nearClipPlane, view.farClipPlane);
+        if (lastViewProjection.Equals(viewProjection) && lastLabelTransform.Equals(labelTransform) &&
+            lastViewport.Equals(viewport) && lastClipPlanes.Equals(clipPlanes))
+            return false;
+
+        lastViewProjection = viewProjection;
+        lastLabelTransform = labelTransform;
+        lastViewport = viewport;
+        lastClipPlanes = clipPlanes;
+        return true;
+    }
+
+    private void UpdateNameplate(Nameplate label, Camera view, bool viewChanged)
+    {
+        bool visible = view != null && label.actor != null &&
+            (label.followWhileDisabled ? label.actor.gameObject.activeInHierarchy : label.actor.isActiveAndEnabled) &&
+            (label.model == null || (label.model.enabled && label.model.gameObject.activeInHierarchy));
+        if (visible)
+        {
+            Bounds bounds = label.model != null ? label.model.bounds :
+                new Bounds(label.actor.transform.position + label.relativeBounds.center, label.relativeBounds.size);
+            if (!viewChanged && label.lastBounds.HasValue && label.lastBounds.Value.Equals(bounds))
+                return;
+
+            label.lastBounds = bounds;
+            Vector3 bottom = ProjectBounds(view, bounds, out Vector3 top);
+            if (label.actor == bossActor)
+                bossScreenTop = top;
+            visible = bottom.z >= lastClipPlanes.x && bottom.z <= lastClipPlanes.y && lastViewport.Contains(bottom);
+            if (visible && RectTransformUtility.ScreenPointToLocalPointInRectangle(nameplateLayer, bottom, null, out Vector2 local))
+                label.badge.anchoredPosition = local + Vector2.down * 3f;
+        }
+        else
+        {
+            label.lastBounds = null;
+            if (label.actor == bossActor)
+                bossScreenTop = default;
+        }
+
+        if (label.badge.gameObject.activeSelf != visible)
+            label.badge.gameObject.SetActive(visible);
     }
 
     public void ShowNiceSave(Vector3 worldPosition)
@@ -496,10 +550,38 @@ public class GameUI : OfficeMenuUI
         niceSave.alpha = 1f - Mathf.Clamp01((elapsed - pop - hold) / fade);
     }
 
-    // Project the requested edge of the model at any camera angle.
-    private static Vector3 GetVerticalScreenEdge(Camera view, Bounds bounds, bool above)
+    internal TMP_Text CreateObstacleCounter(BreakableObstacle obstacle, Bounds relativeBounds)
     {
-        Vector3 point = view.WorldToScreenPoint(bounds.center);
+        TMP_Text counter = CreateText("Obstacle Hits", nameplateLayer, Vector2.zero, new Vector2(64f, 24f), 18f);
+        counter.rectTransform.pivot = new Vector2(0.5f, 1f);
+        nameplates.Add(new Nameplate
+        {
+            actor = obstacle,
+            badge = counter.rectTransform,
+            relativeBounds = relativeBounds,
+            followWhileDisabled = true
+        });
+        return counter;
+    }
+
+    internal void RemoveObstacleCounter(TMP_Text counter)
+    {
+        for (int i = nameplates.Count - 1; i >= 0; i--)
+        {
+            if (nameplates[i].badge != counter.rectTransform)
+                continue;
+            nameplates.RemoveAt(i);
+            break;
+        }
+        counter.gameObject.SetActive(false);
+        Destroy(counter.gameObject);
+    }
+
+    // Both label positions use the same eight projected corners.
+    private static Vector3 ProjectBounds(Camera view, Bounds bounds, out Vector3 top)
+    {
+        Vector3 bottom = top = view.WorldToScreenPoint(bounds.center);
+        float near = view.nearClipPlane;
         Vector3 min = bounds.min;
         Vector3 max = bounds.max;
         for (int i = 0; i < 8; i++)
@@ -508,10 +590,13 @@ public class GameUI : OfficeMenuUI
                                          (i & 2) == 0 ? min.y : max.y,
                                          (i & 4) == 0 ? min.z : max.z);
             Vector3 projected = view.WorldToScreenPoint(corner);
-            if (projected.z >= view.nearClipPlane)
-                point.y = above ? Mathf.Max(point.y, projected.y) : Mathf.Min(point.y, projected.y);
+            if (projected.z >= near)
+            {
+                bottom.y = Mathf.Min(bottom.y, projected.y);
+                top.y = Mathf.Max(top.y, projected.y);
+            }
         }
-        return point;
+        return bottom;
     }
 
     private void Update()
@@ -646,17 +731,16 @@ public class GameUI : OfficeMenuUI
     public void ShowResult(
         string lossReason,
         int score,
-        int highScore,
-        double elapsed,
-        int captured)
+        int highScore)
     {
-        string stats = $"High score: {highScore}\nSurvived: {elapsed:0.00}s | Carried: {captured}s";
+        string stats = $"High score: {highScore}";
+        details.richText = true;
         bool won = lossReason == null;
         awaitingCaptureResult = captureAnimation != null;
         ShowOverlay(
             won ? "You Win!" : "Game Over",
             won ? $"Score: {score}" : lossReason,
-            won ? stats : $"Score: {score}\n{stats}",
+            won ? stats : $"<size={scoreText.fontSize}>Score: {score}</size>\n{stats}",
             "Play Again",
             revealImmediately: !awaitingCaptureResult
         );
@@ -698,6 +782,7 @@ public class GameUI : OfficeMenuUI
 
     public void ShowStartError(string message)
     {
+        details.richText = false;
         ShowOverlay("Couldn’t start the round", "", message, "Try Again");
         nextGameButton.gameObject.SetActive(false);
     }
@@ -713,18 +798,35 @@ public class GameUI : OfficeMenuUI
         int score,
         PatrolStyle patrolStyle)
     {
-        if (roundLabel.text != roundName || displayedScore != score || displayedPatrolStyle != patrolStyle)
-        {
+        bool roundChanged = roundLabel.text != roundName;
+        bool scoreChanged = displayedScore != score;
+        bool patrolChanged = displayedPatrolStyle != patrolStyle;
+        if (roundChanged)
             roundLabel.text = roundName;
+        if (scoreChanged)
+        {
             hudScore.text = $"Score: {score}";
-            patrolLabel.text = $"Patrol Style: <color=#FFDC40>{patrolStyle}</color>";
             displayedScore = score;
-            displayedPatrolStyle = patrolStyle;
-
-            float textWidth = Mathf.Max(roundLabel.preferredWidth, hudScore.preferredWidth, patrolLabel.preferredWidth);
-            roundStats.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Ceil(textWidth) + 2f * StatPadding);
         }
-        timerLabel.text = $"{timeLeft:0.0}";
+        if (patrolChanged)
+        {
+            patrolLabel.text = $"Patrol Style: <color=#FFDC40>{patrolStyle}</color>";
+            displayedPatrolStyle = patrolStyle;
+        }
+        if (roundChanged || scoreChanged || patrolChanged)
+        {
+            float textWidth = Mathf.Max(roundLabel.preferredWidth, Mathf.Max(hudScore.preferredWidth, patrolLabel.preferredWidth));
+            float width = Mathf.Ceil(textWidth) + 2f * StatPadding;
+            if (roundStats.sizeDelta.x != width)
+                roundStats.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+        }
+
+        double roundedTime = System.Math.Round(timeLeft, 1, System.MidpointRounding.AwayFromZero);
+        if (displayedTime != roundedTime)
+        {
+            displayedTime = roundedTime;
+            timerLabel.text = roundedTime.ToString("0.0");
+        }
     }
 
     private static void EnsureEventSystem()
