@@ -56467,7 +56467,8 @@ MonoBehaviour:
   speedIncrement: 1
   round1SpeedUps: 2
   nightmareStartSpeedBonus: 1
-  nightmareSpeedUps: 3
+  nightmareSpeedUps: 1
+  nightmareSpeedIncreaseInterval: 28
   speedUpBannerDuration: 2.5
   roundCompletePause: 2.5
   nightmareIntroPause: 2
@@ -96789,13 +96790,13 @@ MonoBehaviour:
   - {fileID: 2079000343}
   obstacleTypes:
   - template: {fileID: 354344611}
-    hits: 5
+    hits: 2
     fragmentColor: {r: 0.93, g: 0.91, b: 0.84, a: 1}
   - template: {fileID: 771150741}
-    hits: 7
+    hits: 5
     fragmentColor: {r: 0.28, g: 0.31, b: 0.34, a: 1}
   - template: {fileID: 130271546}
-    hits: 10
+    hits: 9
     fragmentColor: {r: 0.63, g: 0.66, b: 0.7, a: 1}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:

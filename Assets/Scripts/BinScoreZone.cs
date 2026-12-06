@@ -98,6 +98,7 @@ public class BinScoreZone : MonoBehaviour
         if (playAgainButton != null)
         {
             playAgainButton.onClick.RemoveAllListeners();
+            OfficeSounds.AddButtonClick(playAgainButton);
             playAgainButton.onClick.AddListener(PlayAgain);
         }
 
@@ -248,6 +249,7 @@ public class BinScoreZone : MonoBehaviour
 
     private void ShowEndScreen(bool won, string headline, string subline)
     {
+        OfficeSounds.PlayGameEnd();
         if (binStatusCardObj != null)
             binStatusCardObj.SetActive(false);
         if (binBeaconRing != null)

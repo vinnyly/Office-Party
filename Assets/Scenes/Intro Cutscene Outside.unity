@@ -13355,7 +13355,7 @@ MonoBehaviour:
   menuTheme: {fileID: 8300000, guid: 247ab8ee67233f74b861b3ae8033e865, type: 3}
   mainMenu: {fileID: 610000220}
   startButton: {fileID: 610000254}
-  gameplayScene: Demo 1 - Office Set 1
+  gameplayScene: Minigame 1
 --- !u!1 &610000220
 GameObject:
   m_ObjectHideFlags: 0

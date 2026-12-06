@@ -98,6 +98,31 @@ public abstract class OfficeMenuUI : MonoBehaviour
         return button;
     }
 
+    protected GameObject CreatePauseMenu(Transform parent, UnityAction nextGame, UnityAction playerSelect,
+        UnityAction mainMenu, out Button next)
+    {
+        RectTransform root = CreateRect("Pause Menu", parent, Vector2.zero, Vector2.zero);
+        root.anchorMin = Vector2.zero;
+        root.anchorMax = Vector2.one;
+        root.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.65f);
+
+        RectTransform card = CreateRect("Pause Card", root, Vector2.zero, new Vector2(420f, 330f));
+        OfficeUITheme.StylePanel(card.gameObject.AddComponent<Image>(), 6);
+        TMP_Text heading = CreateText("Title", card, new Vector2(0f, 107f), new Vector2(380f, 64f), 54f);
+        heading.text = "Paused";
+
+        next = CreateButton("Next Game", card, 33f, 360f, 50f, nextGame, out _);
+        Button select = CreateButton("Player Select", card, -31f, 360f, 46f, playerSelect, out TMP_Text selectLabel);
+        Button menu = CreateButton("Main Menu", card, -87f, 360f, 46f, mainMenu, out TMP_Text menuLabel);
+        OfficeUITheme.StyleWhiteResultButton(select, selectLabel);
+        OfficeUITheme.StyleWhiteResultButton(menu, menuLabel);
+        next.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnDown = select };
+        select.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = next, selectOnDown = menu };
+        menu.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = select };
+        root.gameObject.SetActive(false);
+        return root.gameObject;
+    }
+
     protected Sprite CreateRoundedRectSprite(int size, float radius)
     {
         Sprite sprite = MakeRoundedRectSprite(size, radius);

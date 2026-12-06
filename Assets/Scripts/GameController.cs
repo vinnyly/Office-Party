@@ -7,14 +7,14 @@ using UnityEngine.InputSystem;
 public class GameController : MonoBehaviour
 {
     public const int MaxPlayers = 4;
-    private const string NextGameScene = "Demo 2 - Office Set 1";
+    private const string NextGameScene = "Minigame 2";
     private const double RescueWarningStart = 3.0;
     private const double RescueShakeStart = 7.0;
     private const double RescueDeadline = 12.0;
     private const int FinalRound = 3;
     private const double RandomSpeedInterval = 5.0;
-    private const int MinRandomSpeed = 5;
-    private const int MaxRandomSpeed = 8;
+    private const int MinRandomSpeed = 4;
+    private const int MaxRandomSpeed = 7;
     private const double SightBurstChance = 0.10;
     private const double SightBurstDuration = 0.5;
     private const float SightBurstSpeed = 20f;
@@ -64,7 +64,10 @@ public class GameController : MonoBehaviour
     private float nightmareStartSpeedBonus = 1f; // Jumps to 5 at Nightmare start
 
     [SerializeField, Min(0)]
-    private int nightmareSpeedUps = 3; // 5 -> 6 -> 7 -> 8 over 56s
+    private int nightmareSpeedUps = 1; // 5 -> 6 over 56s
+
+    [SerializeField, Min(1f)]
+    private float nightmareSpeedIncreaseInterval = 28f;
 
     [SerializeField, Min(5f)]
     private float finalRoundDuration = 56f;
@@ -99,10 +102,10 @@ public class GameController : MonoBehaviour
     private int currentRound;
     private double roundElapsed;
     private double currentRoundDuration;
+    private double currentRoundSpeedInterval;
     private int currentRoundMaxSpeedUps;
     private int speedUpsTriggered;
 
-    private double runSpeedInterval;
     private float runSpeedIncrement;
     private float runNightmareStartBonus;
     private int runPenalty;
@@ -307,7 +310,6 @@ public class GameController : MonoBehaviour
             return;
         }
 
-        runSpeedInterval = Math.Max(1.0, speedIncreaseInterval);
         runSpeedIncrement = Mathf.Max(0.1f, speedIncrement);
         runNightmareStartBonus = Mathf.Max(0f, nightmareStartSpeedBonus);
         runPenalty = Math.Max(0, seenPenaltyPerSecond);
@@ -334,9 +336,11 @@ public class GameController : MonoBehaviour
         roundElapsed = 0;
         speedUpsTriggered = 0;
         currentRoundMaxSpeedUps = maxSpeedUps;
+        currentRoundSpeedInterval = Math.Max(1.0,
+            roundNumber == 2 ? nightmareSpeedIncreaseInterval : speedIncreaseInterval);
         currentRoundDuration = roundNumber == FinalRound
             ? Math.Max(RandomSpeedInterval, finalRoundDuration)
-            : (maxSpeedUps + 1) * runSpeedInterval;
+            : (maxSpeedUps + 1) * currentRoundSpeedInterval;
     }
 
     // Advances round transitions and active gameplay.
@@ -388,7 +392,7 @@ public class GameController : MonoBehaviour
             CheckRandomSpeedChange();
         else
             CheckSpeedEscalation();
-        if (currentRound == 2 && roundTwoObstacles != null)
+        if (currentRound >= 2 && roundTwoObstacles != null)
             roundTwoObstacles.Tick(roundElapsed);
         double held = boss.Captive != null ? holdElapsed : 0.0;
         ui.SetRescueEffects(
@@ -468,6 +472,7 @@ public class GameController : MonoBehaviour
             ui.ShowCapture(captureCount);
             holdElapsed = 0;
             boss.PickUp(touched, bossCarryController, flailingController);
+            OfficeSounds.PlayCapture();
             if (captureCount == CaptureLimit)
             {
                 EndMatch(GameState.CaptureLimitReached);
@@ -529,7 +534,7 @@ public class GameController : MonoBehaviour
     {
         int expectedSpeedUps = Math.Min(
             currentRoundMaxSpeedUps,
-            (int)Math.Floor((roundElapsed + 1e-6) / runSpeedInterval)
+            (int)Math.Floor((roundElapsed + 1e-6) / currentRoundSpeedInterval)
         );
 
         while (speedUpsTriggered < expectedSpeedUps)
@@ -625,8 +630,12 @@ public class GameController : MonoBehaviour
         {
             ui.HideAnnouncement();
             state = GameState.Playing;
-            if (currentRound == 2 && roundTwoObstacles != null)
-                roundTwoObstacles.BeginRound(grid, boss, activePlayers, ui, unchecked(currentSeed * 37 + 23));
+            if (roundTwoObstacles != null)
+            {
+                int typeLimit = currentRound == FinalRound ? 3 : 2;
+                int obstacleSeed = unchecked(currentSeed * 37 + (currentRound == FinalRound ? 24 : 23));
+                roundTwoObstacles.BeginRound(grid, boss, activePlayers, ui, obstacleSeed, typeLimit);
+            }
             UpdateHud();
         }
     }
@@ -674,6 +683,7 @@ public class GameController : MonoBehaviour
             return;
 
         state = outcome;
+        OfficeSounds.PlayGameEnd();
         if (birdFlyby != null)
             birdFlyby.EndMatch();
         if (roundTwoObstacles != null)

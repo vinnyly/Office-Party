@@ -17,20 +17,11 @@ internal sealed class MinigameInstructions : OfficeMenuUI
     private RectTransform rescueBoss;
     private RectTransform coworker;
     private RectTransform rescuer;
+    private RectTransform timingMarker;
 
     internal void Show(RectTransform root, Action startMatch)
     {
-        screen = root;
-        backdrop = gameObject.AddComponent<Image>();
-        backdrop.color = Color.clear;
-
-        roundedSquareSprite = CreateRoundedRectSprite(32, 10f);
-        panel = Region("Instructions Card", screen, 0.15f, 0.15f, 0.85f, 0.85f);
-        OfficeUITheme.StylePanel(panel.gameObject.AddComponent<Image>(), 12);
-        panel.gameObject.SetActive(false);
-
-        TMP_Text title = AddText("Title", panel, "Avoid the Boss", 54f);
-        SetRegion(title.rectTransform, 0.05f, 0.80f, 0.95f, 0.97f);
+        BuildPanel(root, "Avoid the Boss");
 
         RectTransform chase = AddDemo(Region("Chase", panel, 0.055f, 0.24f, 0.335f, 0.79f),
             "Run away from your boss!");
@@ -45,6 +36,48 @@ internal sealed class MinigameInstructions : OfficeMenuUI
 
         AddControls(Region("Controls", panel, 0.665f, 0.24f, 0.945f, 0.79f));
 
+        AddStartButton(startMatch);
+    }
+
+    internal void ShowPaperToss(RectTransform root, Action startMatch)
+    {
+        BuildPanel(root, "Trash Basketball");
+        Sprite controllerButton = CreateRoundedRectSprite(48, 23.5f);
+
+        RectTransform shot = AddInstructionTile(Region("Aiming", panel, 0.055f, 0.24f, 0.335f, 0.79f),
+            "Hold to aim, let go to shoot!");
+        AddTimingDemo(shot);
+        AddKeyRow(shot, "W", "↑", "Y", controllerButton, OfficeUITheme.Amber);
+
+        RectTransform bait = AddInstructionTile(Region("Baiting", panel, 0.36f, 0.24f, 0.64f, 0.79f),
+            "Bait your friends!!");
+        AddPicture(Region("Boogie Bomb Preview", bait, 0.18f, 0.39f, 0.82f, 0.95f), "BoogieBomb");
+        AddKeyRow(bait, "S", "↓", "A", controllerButton, new Color32(106, 228, 138, 255));
+
+        RectTransform boss = AddInstructionTile(Region("Boss Peek", panel, 0.665f, 0.24f, 0.945f, 0.79f),
+            "Don't get caught throwing.");
+        AddPicture(Region("Boss Peek Preview", boss, 0f, 0f, 1f, 1f), "PaperTossBossPeek");
+
+        AddStartButton(startMatch);
+    }
+
+    private void BuildPanel(RectTransform root, string heading)
+    {
+        screen = root;
+        backdrop = gameObject.AddComponent<Image>();
+        backdrop.color = Color.clear;
+
+        roundedSquareSprite = CreateRoundedRectSprite(32, 10f);
+        panel = Region("Instructions Card", screen, 0.15f, 0.15f, 0.85f, 0.85f);
+        OfficeUITheme.StylePanel(panel.gameObject.AddComponent<Image>(), 12);
+        panel.gameObject.SetActive(false);
+
+        TMP_Text title = AddText("Title", panel, heading, 54f);
+        SetRegion(title.rectTransform, 0.05f, 0.80f, 0.95f, 0.97f);
+    }
+
+    private void AddStartButton(Action startMatch)
+    {
         play = CreateButton("Start Game", panel, 0f, 230f, 44f,
             () => StartCoroutine(FallOut(startMatch)), out _);
         RectTransform playRect = (RectTransform)play.transform;
@@ -54,6 +87,59 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         StartCoroutine(FallIn());
+    }
+
+    private void AddTimingDemo(RectTransform tile)
+    {
+        RectTransform meter = Region("Timing Gradient", tile, 0.196f, 0.613f, 0.804f, 0.717f);
+        var pixels = new Color32[256];
+        PaperTossGame.FillTimingGradient(pixels, 0.63f);
+        var texture = new Texture2D(pixels.Length, 1, TextureFormat.RGBA32, false)
+            { wrapMode = TextureWrapMode.Clamp };
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        generatedAssets.Add(texture);
+        RawImage background = meter.gameObject.AddComponent<RawImage>();
+        background.texture = texture;
+        background.raycastTarget = false;
+
+        timingMarker = CreateRect("Moving Bar", meter, Vector2.zero, new Vector2(3.2f, 19.2f));
+        AddShape(timingMarker, Color.white);
+        Outline outline = timingMarker.gameObject.AddComponent<Outline>();
+        outline.effectColor = Color.black;
+        outline.effectDistance = new Vector2(1f, -1f);
+    }
+
+    private void AddKeyRow(RectTransform tile, string first, string second, string third,
+        Sprite controllerButton, Color controllerColor)
+    {
+        AddKey(tile, first, 0.29f, OfficeUITheme.Ink);
+        AddKey(tile, second, 0.50f, OfficeUITheme.Ink);
+        AddKey(tile, third, 0.71f, controllerColor, controllerButton);
+    }
+
+    private void AddKey(RectTransform tile, string key, float x, Color color, Sprite shape = null)
+    {
+        RectTransform cap = Region(key + " Key", tile, x - 0.08f, 0.1465f, x + 0.08f, 0.3585f);
+        AddShape(cap, color, shape);
+        TMP_Text label = AddText("Key Label", cap, key, 18.4f);
+        SetRegion(label.rectTransform, 0f, 0f, 1f, 1f);
+        label.color = new Color32(25, 25, 25, 255);
+    }
+
+    private static void AddPicture(RectTransform region, string resource)
+    {
+        Texture2D texture = Resources.Load<Texture2D>(resource);
+        if (texture == null)
+            return;
+
+        RectTransform picture = CreateRect("Picture", region, Vector2.zero, Vector2.zero);
+        AspectRatioFitter aspect = picture.gameObject.AddComponent<AspectRatioFitter>();
+        aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        aspect.aspectRatio = (float)texture.width / texture.height;
+        RawImage image = picture.gameObject.AddComponent<RawImage>();
+        image.texture = texture;
+        image.raycastTarget = false;
     }
 
     private TMP_Text AddText(string name, Transform parent, string value, float size)
@@ -133,6 +219,11 @@ internal sealed class MinigameInstructions : OfficeMenuUI
 
     private void Update()
     {
+        if (timingMarker != null)
+        {
+            float progress = Mathf.Repeat(Time.unscaledTime / 1.15f, 1f);
+            timingMarker.anchorMin = timingMarker.anchorMax = new Vector2(progress, 0.5f);
+        }
         if (runner == null) return;
 
         float time = Mathf.Repeat(Time.unscaledTime, 4f);

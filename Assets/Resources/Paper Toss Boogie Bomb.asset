@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 52ab0dd7d27b44339da27d856eea1ec2, type: 3}
+  m_Name: Paper Toss Boogie Bomb
+  m_EditorClassIdentifier: Assembly-CSharp::PaperTossBombAssets
+  bombPrefab: {fileID: 3737652068694075173, guid: 0b430ae8c43102a44b0e1bf76f0418c5, type: 3}
+  burstPrefab: {fileID: 4404837013820278635, guid: 29801738a5c0a6546a2c751f1c80be63, type: 3}
+  dancing: {fileID: 9100000, guid: bdd724c0a82ccc24ea6a05904dd29425, type: 2}
+  impactSound: {fileID: 8300000, guid: 1f3240c38f8c91d409432cec276968fd, type: 3}
+  grantSound: {fileID: 8300000, guid: 09f493ddabe849f3aaa2e63ecc70bd5a, type: 3}
+  selectSound: {fileID: 8300000, guid: 350204d260db45168d6e5e854a867a24, type: 3}

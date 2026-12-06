@@ -404,7 +404,16 @@ public class PlayerMovement : MonoBehaviour
         holdDelayTimer = holdStepDelay;
 
         Vector2Int next = currentCell + dir;
-        return next != blockedBossCell && grid.TryBumpObstacle(next, dir);
+        if (next == blockedBossCell)
+            return false;
+
+        bool hitObstacle = grid.TryBumpObstacle(next, dir);
+        if (hitObstacle)
+            OfficeSounds.PlayObstacleBump();
+        else if (!grid.IsWalkable(next) || OccupantAt(next) != null)
+            OfficeSounds.PlayWallBump();
+
+        return hitObstacle;
     }
 
     private bool TryReverseMidStep(Vector2Int desiredDirection)

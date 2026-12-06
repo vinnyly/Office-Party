@@ -104,6 +104,7 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
         ColorBlock colors = download.colors;
         colors.highlightedColor = new Color(0.92f, 0.92f, 0.92f);
         download.colors = colors;
+        OfficeSounds.AddButtonClick(download);
         download.onClick.AddListener(() => Application.OpenURL(RemoteGamepadUrl));
         AddPhoneGuideLine("Phone Setup", "2. Download app on phone: Remote Gamepad (Android/iOS).", 15f, 12f, ref top);
         AddPhoneGuideLine("Wi-Fi Setup", "3. Ensure device and phone are same Wi-Fi. Use device/phone hotspot if Wi-Fi has issues.", 15f, 12f, ref top);

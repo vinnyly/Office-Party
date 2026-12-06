@@ -35,6 +35,7 @@ internal sealed class RoundTwoObstacles : MonoBehaviour
     private IReadOnlyList<PlayerMovement> players;
     private GameUI ui;
     private System.Random random;
+    private int activeTypeCount;
     private double nextPlacement;
     private Coroutine placement;
     private CubicleWorker placingWorker;
@@ -50,9 +51,13 @@ internal sealed class RoundTwoObstacles : MonoBehaviour
     }
 
     internal void BeginRound(BoardGrid board, BossMovement roundBoss, IReadOnlyList<PlayerMovement> roundPlayers,
-        GameUI gameUI, int seed)
+        GameUI gameUI, int seed, int typeLimit)
     {
         EndRound();
+        activeTypeCount = Mathf.Min(typeLimit, obstacleTypes.Length);
+        if (activeTypeCount <= 0)
+            return;
+
         if (shatters.Count == 0)
         {
             fragmentMesh = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
@@ -93,7 +98,9 @@ internal sealed class RoundTwoObstacles : MonoBehaviour
         placingWorker = eligibleWorkers[random.Next(eligibleWorkers.Count)];
         CollectAvailableCells(placingWorker);
         Vector2Int cell = availableCells[random.Next(availableCells.Count)];
-        ObstacleType type = obstacleTypes[random.Next(obstacleTypes.Length)];
+        // In Round 3, the first two objects each get two of the five outcomes.
+        int typeIndex = activeTypeCount == 3 ? random.Next(5) / 2 : random.Next(activeTypeCount);
+        ObstacleType type = obstacleTypes[typeIndex];
         placement = StartCoroutine(SlideObstacle(placingWorker, cell, type));
     }
 

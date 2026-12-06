@@ -228,26 +228,8 @@ public class GameUI : OfficeMenuUI
 
     private void BuildPauseMenu(GameController controller)
     {
-        RectTransform root = CreateRect("Pause Menu", canvasObject.transform, Vector2.zero, Vector2.zero);
-        root.anchorMin = Vector2.zero;
-        root.anchorMax = Vector2.one;
-        pauseOverlay = root.gameObject;
-        pauseOverlay.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.65f);
-
-        RectTransform card = CreateRect("Pause Card", root, Vector2.zero, new Vector2(420f, 330f));
-        OfficeUITheme.StylePanel(card.gameObject.AddComponent<Image>(), 6);
-        TMP_Text heading = CreateText("Title", card, new Vector2(0f, 107f), new Vector2(380f, 64f), 54f);
-        heading.text = "Paused";
-
-        pauseNextGame = CreateButton("Next Game", card, 33f, 360f, 50f, controller.LoadNextGame, out _);
-        Button playerSelect = CreateButton("Player Select", card, -31f, 360f, 46f, controller.ShowMenu, out TMP_Text playerLabel);
-        Button mainMenu = CreateButton("Main Menu", card, -87f, 360f, 46f, controller.ShowMainMenu, out TMP_Text mainLabel);
-        OfficeUITheme.StyleWhiteResultButton(playerSelect, playerLabel);
-        OfficeUITheme.StyleWhiteResultButton(mainMenu, mainLabel);
-        pauseNextGame.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnDown = playerSelect };
-        playerSelect.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = pauseNextGame, selectOnDown = mainMenu };
-        mainMenu.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = playerSelect };
-        pauseOverlay.SetActive(false);
+        pauseOverlay = CreatePauseMenu(canvasObject.transform, controller.LoadNextGame,
+            controller.ShowMenu, controller.ShowMainMenu, out pauseNextGame);
     }
 
     public void ShowPauseMenu(bool visible)

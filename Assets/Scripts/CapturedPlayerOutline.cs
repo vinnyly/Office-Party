@@ -6,10 +6,16 @@ internal sealed class CapturedPlayerOutline
 {
     private readonly List<(SkinnedMeshRenderer source, SkinnedMeshRenderer outline)> renderers =
         new List<(SkinnedMeshRenderer, SkinnedMeshRenderer)>();
-    private PlayerMovement player;
+    private readonly Color? outlineColor;
+    private Component player;
     private Material material;
 
-    internal void Show(PlayerMovement captive)
+    internal CapturedPlayerOutline(Color? outlineColor = null)
+    {
+        this.outlineColor = outlineColor;
+    }
+
+    internal void Show(Component captive)
     {
         if (player != captive || (captive == null && renderers.Count != 0))
         {
@@ -29,7 +35,7 @@ internal sealed class CapturedPlayerOutline
         }
     }
 
-    private void CreateRenderers(PlayerMovement captive)
+    private void CreateRenderers(Component captive)
     {
         if (material == null)
         {
@@ -37,6 +43,8 @@ internal sealed class CapturedPlayerOutline
             if (shader == null)
                 return;
             material = new Material(shader);
+            if (outlineColor.HasValue)
+                material.SetColor("_OutlineColor", outlineColor.Value);
         }
 
         foreach (SkinnedMeshRenderer source in captive.GetComponentsInChildren<SkinnedMeshRenderer>(true))

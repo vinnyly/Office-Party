@@ -75,6 +75,7 @@ public class IntroController : MonoBehaviour
         if (continueButton != null)
         {
             continueButton.onClick.RemoveAllListeners();
+            OfficeSounds.AddButtonClick(continueButton);
             continueButton.onClick.AddListener(useStoryModeIntro ? OnAdvancePressed : StartGameplay);
         }
 
@@ -289,6 +290,7 @@ public class IntroController : MonoBehaviour
         cb.pressedColor     = new Color(0.80f, 0.50f, 0.06f, 1f);
         cb.selectedColor    = cb.highlightedColor;
         btn.colors = cb;
+        OfficeSounds.AddButtonClick(btn);
         btn.onClick.AddListener(onClick);
 
         AddModeBorder(go.transform, new Color(0.96f, 0.65f, 0.12f, 1f), 2f);
@@ -700,6 +702,7 @@ public class IntroController : MonoBehaviour
         // Clicking anywhere on the dialogue box advances the story
         Button boxAdvanceBtn = boxObj.AddComponent<Button>();
         boxAdvanceBtn.transition = Selectable.Transition.None;
+        OfficeSounds.AddButtonClick(boxAdvanceBtn);
         boxAdvanceBtn.onClick.AddListener(OnAdvancePressed);
 
         // Top Accent Bar on Dialogue Box
@@ -739,6 +742,7 @@ public class IntroController : MonoBehaviour
         AddCrispBorder(skipObj.transform, new Color(1f, 1f, 1f, 0.2f), 1f);
 
         Button skipBtn = skipObj.AddComponent<Button>();
+        OfficeSounds.AddButtonClick(skipBtn);
         skipBtn.onClick.AddListener(StartGameplay);
         CreateAnchoredText(skipObj.transform, "SkipLabel", "SKIP >>", sharedFont, Vector2.zero, Vector2.one, 18f, FontStyles.Bold, TextAlignmentOptions.Center, TextLight);
 
