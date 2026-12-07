@@ -171,7 +171,7 @@ public sealed class PaperTossGame : OfficeMenuUI
             boogieAudio = gameObject.AddComponent<AudioSource>();
             boogieAudio.playOnAwake = false;
             boogieAudio.clip = bombAssets.impactSound;
-            boogieAudio.volume = 0.85f;
+            boogieAudio.volume = 0.75f;
         }
 
         var slots = new PlayerSlotState[GameController.MaxPlayers];
@@ -219,7 +219,7 @@ public sealed class PaperTossGame : OfficeMenuUI
             typingAudio.playOnAwake = false;
             typingAudio.clip = typingLoop;
             typingAudio.loop = true;
-            typingAudio.volume = 0.22f;
+            typingAudio.volume = 0.20f;
             typingAudio.Play();
         }
         StartRound();
@@ -234,7 +234,7 @@ public sealed class PaperTossGame : OfficeMenuUI
         {
             if (matchFinished)
                 OpenPlayerSelect();
-            else
+            else if (!paused || !BackFromGameSelect())
                 SetPaused(!paused);
             return;
         }
@@ -445,9 +445,11 @@ public sealed class PaperTossGame : OfficeMenuUI
         PlayerSelectionSession.OpenInIntro(screen);
     }
 
-    private void LoadNextGame()
+    private void LoadNextGame() => LoadGame(NextGameScene);
+
+    private void LoadGame(string scene)
     {
-        if (paused && SceneLoadTransition.TryLoad(NextGameScene))
+        if (paused && SceneLoadTransition.TryLoad(scene))
             SetPaused(false);
     }
 
@@ -480,6 +482,7 @@ public sealed class PaperTossGame : OfficeMenuUI
             AudioListener.pause = audioPausedBefore;
             Cursor.lockState = cursorLockBeforePause;
             Cursor.visible = cursorVisibleBeforePause;
+            BackFromGameSelect();
             if (pauseOverlay != null)
                 pauseOverlay.SetActive(false);
             EventSystem.current?.SetSelectedGameObject(null);
@@ -852,22 +855,7 @@ public sealed class PaperTossGame : OfficeMenuUI
         {
             Player player = players[i];
             float x = (i - (players.Count - 1) * 0.5f) * 108f;
-            RectTransform card = CreateRect($"Player {player.number} Score", hud,
-                new Vector2(x, -14f), new Vector2(100f, 46f));
-            card.anchorMin = card.anchorMax = new Vector2(0.5f, 1f);
-            card.pivot = new Vector2(0.5f, 1f);
-            Color color = PlayerColors[player.number - 1];
-            RawImage portrait = CreateRect("Character Portrait", card, new Vector2(-16f, -3f), new Vector2(36f, 36f))
-                .gameObject.AddComponent<RawImage>();
-            portrait.texture = Resources.Load<Texture2D>($"PlayerPortraits/Player{player.number}");
-            portrait.enabled = portrait.texture != null;
-            portrait.raycastTarget = false;
-            player.scoreLabel = CreateText("Score", card, new Vector2(33f, 0f), new Vector2(42f, 36f), 25f);
-            player.scoreLabel.alignment = TextAlignmentOptions.MidlineLeft;
-            player.scoreLabel.enableAutoSizing = true;
-            player.scoreLabel.fontSizeMin = 12f;
-            player.scoreLabel.fontSizeMax = 25f;
-            player.scoreLabel.color = Color.Lerp(Color.white, color, 0.45f);
+            player.scoreLabel = CreatePlayerScore(hud, player.number, x);
             UpdateScore(player);
 
             player.meter = CreateRect($"Player {player.number} Timing Meter", hud, Vector2.zero,
@@ -914,7 +902,7 @@ public sealed class PaperTossGame : OfficeMenuUI
         selectKey = AddBombPromptRow("Select", 14f);
         throwKey = AddBombPromptRow("Throw", -14f);
         bombPrompt.gameObject.SetActive(false);
-        pauseOverlay = CreatePauseMenu(hud, LoadNextGame, OpenPlayerSelect, OpenMainMenu, out pauseNextGame);
+        pauseOverlay = CreatePauseMenu(hud, LoadNextGame, OpenPlayerSelect, OpenMainMenu, LoadGame, out pauseNextGame);
     }
 
     private TMP_Text AddBombPromptRow(string action, float y)

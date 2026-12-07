@@ -43,6 +43,7 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
     private double shakeStartedAt;
     private bool shaking;
     private TextMeshProUGUI skipPrompt;
+    private GameObject mainMenuVolume;
 
     private IEnumerator Start()
     {
@@ -58,13 +59,19 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
         mainMenu.SetActive(false);
         foreach (TMP_Text label in mainMenu.GetComponentsInChildren<TMP_Text>(true))
             OfficeUITheme.StyleText(label, isTitle: label.gameObject.name == "Title");
+        startButton.transform.localScale *= 1.5f;
         OfficeUITheme.StyleButton(startButton);
         OfficeUITheme.RoundMainPlayButton(startButton.image);
+        MasterVolumeDial dial = OfficeMenuUI.CreateMasterVolumeDial(mainMenu.transform.parent, bottomRight: true);
+        dial.SetReturnTarget(startButton);
+        startButton.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnRight = dial, selectOnDown = dial };
+        mainMenuVolume = dial.transform.parent.gameObject;
+        mainMenuVolume.SetActive(false);
         skipPrompt = CreateSkipPrompt();
         startButton.onClick.AddListener(() => ShowPlayerSelect(false));
 
-        soundtrack = CreateLoopingSource(birdsChirping, 0.68f);
-        reaction = CreateLoopingSource(angry, 0.85f);
+        soundtrack = CreateLoopingSource(birdsChirping, 1f);
+        reaction = CreateLoopingSource(angry, 1f);
         nagging.LoadAudioData();
         menuTheme.LoadAudioData();
         PlayerSelectionSession.IntroScreen requestedScreen = PlayerSelectionSession.TakeRequestedScreen();
@@ -76,8 +83,7 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
 
         if (requestedScreen == PlayerSelectionSession.IntroScreen.PlayerSelect)
         {
-            soundtrack.clip = menuTheme;
-            soundtrack.Play();
+            PlayMenuTheme();
             ShowPlayerSelect(true);
             yield break;
         }
@@ -92,6 +98,7 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
         CutTo(shots[1]);
         soundtrack.Stop();
         soundtrack.clip = nagging;
+        soundtrack.volume = 1f;
         soundtrack.Play();
 
         yield return CutAt(6.5);
@@ -153,9 +160,16 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
         skipPrompt.gameObject.SetActive(false);
         CutTo(menuCamera);
         mainMenu.SetActive(true);
+        mainMenuVolume.SetActive(true);
         Cursor.visible = true;
         startButton.Select();
+        PlayMenuTheme();
+    }
+
+    private void PlayMenuTheme()
+    {
         soundtrack.clip = menuTheme;
+        soundtrack.volume = 0.68f;
         soundtrack.Play();
     }
 
@@ -209,6 +223,7 @@ public sealed class OutsideIntroCutscene : MonoBehaviour
     private void ShowPlayerSelect(bool restore)
     {
         mainMenu.SetActive(false);
+        mainMenuVolume.SetActive(false);
         skipPrompt.gameObject.SetActive(false);
         CutTo(playerSelectCamera);
         playerSelectPlatform.gameObject.SetActive(true);

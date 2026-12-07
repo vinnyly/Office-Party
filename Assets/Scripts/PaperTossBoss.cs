@@ -350,7 +350,7 @@ public sealed class PaperTossBoss : MonoBehaviour
             slapAudio.playOnAwake = false;
             slapAudio.clip = slapLoop;
             slapAudio.loop = true;
-            slapAudio.volume = 0.65f;
+            slapAudio.volume = 0.45f;
             slapAudio.spatialBlend = 0.25f;
             slapAudio.Play();
         }

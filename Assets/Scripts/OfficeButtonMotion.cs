@@ -28,10 +28,14 @@ internal sealed class OfficeButtonMotion : MonoBehaviour, IPointerEnterHandler, 
             return;
         }
 
-        float phase = Time.unscaledTime * (2f * Mathf.PI / 3.2f);
-        transform.localRotation = restRotation * Quaternion.Euler(0f, 0f, 3f * Mathf.Sin(phase));
+        float phase = SwayPhase(Time.unscaledTime);
+        transform.localRotation = restRotation * SwayRotation(Time.unscaledTime);
         transform.localScale = restScale * (1f + 0.025f * Mathf.Sin(phase * 2f));
     }
+
+    internal static Quaternion SwayRotation(float time) => Quaternion.Euler(0f, 0f, 3f * Mathf.Sin(SwayPhase(time)));
+
+    private static float SwayPhase(float time) => time * (2f * Mathf.PI / 3.2f);
 
     internal void SetBackground(Color color)
     {

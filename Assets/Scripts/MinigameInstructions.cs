@@ -61,6 +61,15 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         AddStartButton(startMatch);
     }
 
+    internal void ShowDance(RectTransform root, Action startMatch, Action<float> exitProgress)
+    {
+        BuildPanel(root, "Dance Battle");
+        TMP_Text hint = AddText("Instructions", panel,
+            "Press your key when the falling note lines up with its outline.", 30f);
+        SetRegion(hint.rectTransform, 0.12f, 0.34f, 0.88f, 0.68f);
+        AddStartButton(startMatch, "Play", exitProgress);
+    }
+
     private void BuildPanel(RectTransform root, string heading)
     {
         screen = root;
@@ -76,10 +85,10 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         SetRegion(title.rectTransform, 0.05f, 0.80f, 0.95f, 0.97f);
     }
 
-    private void AddStartButton(Action startMatch)
+    private void AddStartButton(Action startMatch, string label = "Start Game", Action<float> exitProgress = null)
     {
-        play = CreateButton("Start Game", panel, 0f, 230f, 44f,
-            () => StartCoroutine(FallOut(startMatch)), out _);
+        play = CreateButton(label, panel, 0f, 230f, 44f,
+            () => StartCoroutine(FallOut(startMatch, exitProgress)), out _);
         RectTransform playRect = (RectTransform)play.transform;
         playRect.anchorMin = playRect.anchorMax = new Vector2(0.5f, 0.12f);
         play.interactable = false;
@@ -263,17 +272,17 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         play.Select();
     }
 
-    private IEnumerator FallOut(Action startMatch)
+    private IEnumerator FallOut(Action startMatch, Action<float> exitProgress)
     {
         play.interactable = false;
         EventSystem.current?.SetSelectedGameObject(null);
-        yield return AnimateFall(entering: false);
+        yield return AnimateFall(entering: false, progress: exitProgress);
         gameObject.SetActive(false);
         Destroy(gameObject);
         startMatch();
     }
 
-    private IEnumerator AnimateFall(bool entering)
+    private IEnumerator AnimateFall(bool entering, Action<float> progress = null)
     {
         const float duration = 0.42f;
         float elapsed = 0f;
@@ -283,6 +292,7 @@ internal sealed class MinigameInstructions : OfficeMenuUI
             float t = Mathf.Clamp01(elapsed / duration);
             float fall = t * t;
             SetFallPose(entering ? 1f - fall : -fall, entering ? t : 1f - t);
+            progress?.Invoke(t);
             yield return null;
         }
     }

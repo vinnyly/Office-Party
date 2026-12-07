@@ -229,11 +229,14 @@ public class GameUI : OfficeMenuUI
     private void BuildPauseMenu(GameController controller)
     {
         pauseOverlay = CreatePauseMenu(canvasObject.transform, controller.LoadNextGame,
-            controller.ShowMenu, controller.ShowMainMenu, out pauseNextGame);
+            controller.ShowMenu, controller.ShowMainMenu, controller.LoadGame, out pauseNextGame);
     }
+
+    internal bool BackFromPauseGameSelect() => BackFromGameSelect();
 
     public void ShowPauseMenu(bool visible)
     {
+        if (!visible) BackFromGameSelect();
         pauseOverlay.SetActive(visible);
         if (visible)
             pauseNextGame.Select();

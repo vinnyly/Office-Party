@@ -16,6 +16,12 @@ public abstract class OfficeMenuUI : MonoBehaviour
 
     protected Sprite roundedSquareSprite;
     protected readonly List<Object> generatedAssets = new List<Object>();
+    private RectTransform pauseCard;
+    private RectTransform gameSelectCard;
+    private Button gameSelectButton;
+    private MasterVolumeDial pauseVolume;
+    private static Sprite volumeFace;
+    private static Sprite volumeRing;
 
     protected static RectTransform CreateRect(
         string name,
@@ -59,6 +65,27 @@ public abstract class OfficeMenuUI : MonoBehaviour
         return text;
     }
 
+    protected static TMP_Text CreatePlayerScore(Transform hud, int number, float x, float scoreWidth = 42f)
+    {
+        RectTransform card = CreateRect($"Player {number} Score", hud,
+            new Vector2(x, -14f), new Vector2(58f + scoreWidth, 46f));
+        card.anchorMin = card.anchorMax = new Vector2(0.5f, 1f);
+        card.pivot = new Vector2(0.5f, 1f);
+        float portraitX = 5f - scoreWidth * 0.5f;
+        RawImage portrait = CreateRect("Character Portrait", card, new Vector2(portraitX, -3f),
+            new Vector2(36f, 36f)).gameObject.AddComponent<RawImage>();
+        portrait.texture = Resources.Load<Texture2D>($"PlayerPortraits/Player{number}");
+        portrait.enabled = portrait.texture != null;
+        portrait.raycastTarget = false;
+        TMP_Text score = CreateText("Score", card, new Vector2(33f, 0f), new Vector2(scoreWidth, 36f), 25f);
+        score.alignment = TextAlignmentOptions.MidlineLeft;
+        score.enableAutoSizing = true;
+        score.fontSizeMin = 12f;
+        score.fontSizeMax = 25f;
+        score.color = Color.Lerp(Color.white, PlayerColors[number - 1], 0.45f);
+        return score;
+    }
+
     protected Button CreateButton(
         string label,
         Transform parent,
@@ -99,39 +126,136 @@ public abstract class OfficeMenuUI : MonoBehaviour
     }
 
     protected GameObject CreatePauseMenu(Transform parent, UnityAction nextGame, UnityAction playerSelect,
-        UnityAction mainMenu, out Button next)
+        UnityAction mainMenu, UnityAction<string> loadGame, out Button next, string primaryLabel = "Next Game")
     {
         RectTransform root = CreateRect("Pause Menu", parent, Vector2.zero, Vector2.zero);
         root.anchorMin = Vector2.zero;
         root.anchorMax = Vector2.one;
         root.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.65f);
+        pauseVolume = CreateMasterVolumeDial(root, bottomRight: false);
 
-        RectTransform card = CreateRect("Pause Card", root, Vector2.zero, new Vector2(420f, 330f));
-        OfficeUITheme.StylePanel(card.gameObject.AddComponent<Image>(), 6);
-        TMP_Text heading = CreateText("Title", card, new Vector2(0f, 107f), new Vector2(380f, 64f), 54f);
-        heading.text = "Paused";
+        pauseCard = CreatePauseCard(root, "Pause Card", "Paused", 422f);
+        gameSelectCard = CreatePauseCard(root, "Game Select Card", "Game Select");
+        next = CreateButton(primaryLabel, pauseCard, 90f, 360f, 50f, nextGame, out _);
+        Button restart = AddPauseOption("Restart", pauseCard, 34f, () => loadGame(root.gameObject.scene.name));
 
-        next = CreateButton("Next Game", card, 33f, 360f, 50f, nextGame, out _);
-        Button select = CreateButton("Player Select", card, -31f, 360f, 46f, playerSelect, out TMP_Text selectLabel);
-        Button menu = CreateButton("Main Menu", card, -87f, 360f, 46f, mainMenu, out TMP_Text menuLabel);
-        OfficeUITheme.StyleWhiteResultButton(select, selectLabel);
-        OfficeUITheme.StyleWhiteResultButton(menu, menuLabel);
-        next.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnDown = select };
-        select.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = next, selectOnDown = menu };
-        menu.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = select };
+        Button boss = AddPauseOption("Avoid the Boss", gameSelectCard, 62f, () => loadGame("Minigame 1"));
+        Button basketball = AddPauseOption("Trash Basketball", gameSelectCard, 6f, () => loadGame("Minigame 2"));
+        Button dance = AddPauseOption("Dance Battle", gameSelectCard, -50f, () => loadGame("Minigame 3"));
+        Button back = AddPauseOption("Back", gameSelectCard, -106f, () => BackFromGameSelect());
+        SetVerticalNavigation(pauseVolume, boss, basketball, dance, back);
+        gameSelectCard.gameObject.SetActive(false);
+
+        gameSelectButton = AddPauseOption("Game Select", pauseCard, -22f, () =>
+        {
+            pauseCard.gameObject.SetActive(false);
+            gameSelectCard.gameObject.SetActive(true);
+            pauseVolume.SetReturnTarget(boss);
+            boss.Select();
+        });
+        Button select = AddPauseOption("Player Select", pauseCard, -78f, playerSelect);
+        Button menu = AddPauseOption("Main Menu", pauseCard, -134f, mainMenu);
+        SetVerticalNavigation(pauseVolume, next, restart, gameSelectButton, select, menu);
+        pauseVolume.SetReturnTarget(next);
         root.gameObject.SetActive(false);
         return root.gameObject;
     }
 
-    protected Sprite CreateRoundedRectSprite(int size, float radius)
+    protected bool BackFromGameSelect()
     {
-        Sprite sprite = MakeRoundedRectSprite(size, radius);
+        if (gameSelectCard == null || !gameSelectCard.gameObject.activeSelf) return false;
+        gameSelectCard.gameObject.SetActive(false);
+        pauseCard.gameObject.SetActive(true);
+        pauseVolume.SetReturnTarget(gameSelectButton);
+        gameSelectButton.Select();
+        return true;
+    }
+
+    private static RectTransform CreatePauseCard(Transform parent, string name, string title, float height = 366f)
+    {
+        RectTransform card = CreateRect(name, parent, Vector2.zero, new Vector2(420f, height));
+        OfficeUITheme.StylePanel(card.gameObject.AddComponent<Image>(), 6);
+        CreateText("Title", card, new Vector2(0f, height * 0.5f - 50f), new Vector2(380f, 64f), 54f).text = title;
+        return card;
+    }
+
+    private Button AddPauseOption(string label, Transform parent, float y, UnityAction action)
+    {
+        Button button = CreateButton(label, parent, y, 360f, 46f, action, out TMP_Text text);
+        OfficeUITheme.StyleWhiteResultButton(button, text);
+        return button;
+    }
+
+    private static void SetVerticalNavigation(Selectable right, params Button[] buttons)
+    {
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            buttons[i].navigation = new Navigation
+            {
+                mode = Navigation.Mode.Explicit,
+                selectOnRight = right,
+                selectOnUp = i > 0 ? buttons[i - 1] : null,
+                selectOnDown = i + 1 < buttons.Length ? buttons[i + 1] : null
+            };
+        }
+    }
+
+    internal static MasterVolumeDial CreateMasterVolumeDial(Transform parent, bool bottomRight)
+    {
+        RectTransform root = CreateRect("Master Volume", parent, Vector2.zero, new Vector2(136f, 116f));
+        root.anchorMin = root.anchorMax = root.pivot = new Vector2(1f, bottomRight ? 0f : 0.5f);
+        root.anchoredPosition = bottomRight ? new Vector2(-20f, 14f) : new Vector2(-24f, 0f);
+        CreateText("Label", root, new Vector2(0f, 45f), new Vector2(136f, 26f), 18f).text = "Master Volume";
+
+        if (volumeFace == null) volumeFace = MakeRoundedRectSprite(64, 32f);
+        if (volumeRing == null) volumeRing = MakeRoundedRectSprite(64, 32f, 4f);
+        RectTransform knob = CreateRect("Volume Dial", root, new Vector2(0f, -8f), new Vector2(88f, 88f));
+        Image face = knob.gameObject.AddComponent<Image>();
+        face.sprite = volumeFace;
+        face.color = new Color32(24, 24, 24, 250);
+        MasterVolumeDial dial = knob.gameObject.AddComponent<MasterVolumeDial>();
+        dial.targetGraphic = face;
+        ColorBlock colors = dial.colors;
+        colors.normalColor = new Color(0.78f, 0.78f, 0.78f, 1f);
+        colors.selectedColor = new Color(1f, 1f, 1f, 1f);
+        colors.colorMultiplier = 2f;
+        dial.colors = colors;
+
+        Image AddRing(string name, Color color)
+        {
+            var rect = CreateRect(name, knob, Vector2.zero, new Vector2(82f, 82f));
+            rect.localRotation = Quaternion.Euler(0f, 0f, -45f);
+            Image ring = rect.gameObject.AddComponent<Image>();
+            ring.sprite = volumeRing;
+            ring.type = Image.Type.Filled;
+            ring.fillMethod = Image.FillMethod.Radial360;
+            ring.fillOrigin = (int)Image.Origin360.Bottom;
+            ring.fillAmount = MasterVolumeDial.Sweep / 360f;
+            ring.color = color;
+            ring.raycastTarget = false;
+            return ring;
+        }
+
+        AddRing("Volume Track", new Color32(120, 120, 120, 255));
+        Image fill = AddRing("Volume Level", OfficeUITheme.Amber);
+        RectTransform pointer = CreateRect("Pointer", knob, Vector2.zero, Vector2.zero);
+        Image mark = CreateRect("Mark", pointer, new Vector2(0f, 28f), new Vector2(3f, 9f)).gameObject.AddComponent<Image>();
+        mark.color = OfficeUITheme.Ink;
+        mark.raycastTarget = false;
+        TMP_Text percent = CreateText("Percent", knob, Vector2.zero, new Vector2(58f, 26f), 20f);
+        dial.Bind(fill, pointer, percent);
+        return dial;
+    }
+
+    protected Sprite CreateRoundedRectSprite(int size, float radius, float strokeWidth = 0f)
+    {
+        Sprite sprite = MakeRoundedRectSprite(size, radius, strokeWidth);
         generatedAssets.Add(sprite.texture);
         generatedAssets.Add(sprite);
         return sprite;
     }
 
-    internal static Sprite MakeRoundedRectSprite(int size, float radius)
+    internal static Sprite MakeRoundedRectSprite(int size, float radius, float strokeWidth = 0f)
     {
         Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
         {
@@ -158,6 +282,8 @@ public abstract class OfficeMenuUI : MonoBehaviour
                 float inside = Mathf.Min(Mathf.Max(px, py), 0f);
                 float signedDist = outside + inside - radius;
                 float alpha = Mathf.Clamp01(0.5f - signedDist);
+                if (strokeWidth > 0f)
+                    alpha *= Mathf.Clamp01(0.5f + signedDist + strokeWidth);
 
                 pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
             }

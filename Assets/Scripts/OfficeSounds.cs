@@ -8,6 +8,7 @@ public sealed class OfficeSounds : ScriptableObject
     [SerializeField] private AudioClip capture;
     [SerializeField] private AudioClip mouseClick;
     [SerializeField] private AudioClip gameEnd;
+    [SerializeField] private AudioClip keyHit;
 
     private static OfficeSounds library;
     private static AudioSource source;
@@ -15,10 +16,11 @@ public sealed class OfficeSounds : ScriptableObject
     private static OfficeSounds Library =>
         library != null ? library : library = Resources.Load<OfficeSounds>("Office Sounds");
 
-    internal static void PlayWallBump() => Play(Library?.wallBump, 0.6f);
-    internal static void PlayObstacleBump() => Play(Library?.obstacleBump, 0.7f);
-    internal static void PlayCapture() => Play(Library?.capture, 0.85f);
-    internal static void PlayGameEnd() => Play(Library?.gameEnd, 0.85f);
+    internal static void PlayWallBump() => Play(Library?.wallBump, 1f);
+    internal static void PlayObstacleBump() => Play(Library?.obstacleBump, 1f);
+    internal static void PlayCapture() => Play(Library?.capture, 0.7f);
+    internal static void PlayGameEnd() => Play(Library?.gameEnd, 1.65f);
+    internal static AudioClip KeyHit => Library?.keyHit;
 
     internal static void AddButtonClick(Button button)
     {

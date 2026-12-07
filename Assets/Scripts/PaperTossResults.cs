@@ -14,7 +14,6 @@ internal sealed class PaperTossResults : OfficeMenuUI
         internal readonly GameObject character;
         internal readonly int playerNumber;
         internal readonly int score;
-
         internal Entry(GameObject character, int playerNumber, int score)
         {
             this.character = character;
@@ -33,7 +32,8 @@ internal sealed class PaperTossResults : OfficeMenuUI
     private Button[] buttons;
     private float stageWidth;
 
-    internal void Show(RectTransform canvas, Entry[] entries, UnityAction next, UnityAction select, UnityAction menu)
+    internal void Show(RectTransform canvas, Entry[] entries, UnityAction next, UnityAction select, UnityAction menu,
+        string nextLabel = "Next Game")
     {
         hud = canvas;
         var assets = Resources.Load<PaperTossResultsAssets>("Paper Toss Results");
@@ -68,10 +68,14 @@ internal sealed class PaperTossResults : OfficeMenuUI
             if (winner)
                 AddConfetti(podiumTop + Vector3.up * 2.25f);
 
-            TMP_Text score = CreateText($"Results Player {entry.playerNumber} Score", hud, Vector2.zero, new Vector2(124f, 58f), 46f);
-            score.SetText("{0}", entry.score);
-            score.color = color;
-            scores.Add((score.rectTransform, podiumTop + Vector3.up * 1.95f));
+            if (entry.score != 0)
+            {
+                TMP_Text score = CreateText($"Results Player {entry.playerNumber} Score", hud,
+                    Vector2.zero, new Vector2(164f, 58f), 46f);
+                score.text = entry.score.ToString();
+                score.color = color;
+                scores.Add((score.rectTransform, podiumTop + Vector3.up * 1.95f));
+            }
         }
         animations.Play();
 
@@ -87,7 +91,7 @@ internal sealed class PaperTossResults : OfficeMenuUI
                 audio.PlayOneShot(assets.cheer, 0.95f);
         }
 
-        BuildButtons(next, select, menu);
+        BuildButtons(next, select, menu, nextLabel);
         PositionScores();
     }
 
@@ -174,17 +178,19 @@ internal sealed class PaperTossResults : OfficeMenuUI
         particles.Play();
     }
 
-    private void BuildButtons(UnityAction next, UnityAction select, UnityAction menu)
+    private void BuildButtons(UnityAction next, UnityAction select, UnityAction menu, string nextLabel)
     {
         RectTransform row = CreateRect("Results Navigation", hud, new Vector2(0f, 44f), Vector2.zero);
         row.anchorMin = row.anchorMax = new Vector2(0.5f, 0f);
         roundedSquareSprite = CreateRoundedRectSprite(64, 16f);
         buttons = new[]
         {
-            CreateButton("Next Game", row, 0f, 194f, 48f, next, out _),
-            CreateButton("Player Select", row, 0f, 194f, 48f, select, out _),
-            CreateButton("Main Menu", row, 0f, 194f, 48f, menu, out _)
+            CreateButton(nextLabel, row, 0f, 194f, 48f, next, out _),
+            CreateButton("Player Select", row, 0f, 194f, 48f, select, out TMP_Text selectLabel),
+            CreateButton("Main Menu", row, 0f, 194f, 48f, menu, out TMP_Text menuLabel)
         };
+        OfficeUITheme.StyleWhiteResultButton(buttons[1], selectLabel);
+        OfficeUITheme.StyleWhiteResultButton(buttons[2], menuLabel);
         for (int i = 0; i < buttons.Length; i++)
         {
             Button button = buttons[i];

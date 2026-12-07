@@ -350,7 +350,7 @@ public class GameController : MonoBehaviour
 
         if (IsRoundActive && Keyboard.current?.escapeKey.wasPressedThisFrame == true)
         {
-            SetPaused(!paused);
+            if (!paused || !ui.BackFromPauseGameSelect()) SetPaused(!paused);
             return;
         }
 
@@ -720,12 +720,15 @@ public class GameController : MonoBehaviour
         }
     }
 
-    public void LoadNextGame()
+    public void LoadNextGame() => LoadGame(NextGameScene);
+
+    internal void LoadGame(string scene)
     {
-        if (loadingNextGame) return;
-        if (paused)
-            SetPaused(false);
-        loadingNextGame = SceneLoadTransition.TryLoad(NextGameScene, minigameMusic, musicFadeOutSeconds);
+        if (loadingNextGame || SceneLoadTransition.IsActive) return;
+        bool wasPaused = paused;
+        if (wasPaused) SetPaused(false);
+        loadingNextGame = SceneLoadTransition.TryLoad(scene, minigameMusic, musicFadeOutSeconds);
+        if (!loadingNextGame && wasPaused) SetPaused(true);
     }
 
     public void ShowMenu()

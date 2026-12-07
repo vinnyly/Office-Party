@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4d8c287817d54b5fbe0d64c59b1508e2, type: 3}
+  m_Name: Track 2 Dance Chart
+  m_EditorClassIdentifier: Assembly-CSharp::DanceTrack
+  clip: {fileID: 8300000, guid: e7024e03beea46098c1885998674609c, type: 3}
+  volume: 0.5
+  beatOffsetMs: 90
+  firstBeat: 4
+  stepsPerBeat: 2
+  approachBeats: 3
+  fadeStart: 90
+  lastBar: 0
+  pattern: D.R.U.L. R.D.L.U. U.LR.D.L R.U.DL.U
+  edits: []

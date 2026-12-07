@@ -22,6 +22,12 @@ internal sealed class CubicleWorker : MonoBehaviour
 
     private void Awake()
     {
+        if (chair == null)
+        {
+            enabled = false;
+            return;
+        }
+
         animator = GetComponent<Animator>();
         if (animator.isHuman)
             hips = animator.GetBoneTransform(HumanBodyBones.Hips);

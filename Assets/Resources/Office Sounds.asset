@@ -17,3 +17,4 @@ MonoBehaviour:
   capture: {fileID: 8300000, guid: eae96a97492fb5145ae15c7adbdbb8d4, type: 3}
   mouseClick: {fileID: 8300000, guid: 91dda5afed884884c93c4b83b1f664fb, type: 3}
   gameEnd: {fileID: 8300000, guid: b4f3ff9bfdbfe9042b553d3fc92bf707, type: 3}
+  keyHit: {fileID: 8300000, guid: 2b24bad48c8d4d4f94dffaf446e8a837, type: 3}
