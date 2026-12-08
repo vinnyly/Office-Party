@@ -33,12 +33,14 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
     private BoxCollider platform;
     private Button playButton;
     private RectTransform phoneGuide;
+    // Unity can restore the UI references on script reload before the runtime slot views exist.
+    [System.NonSerialized] private bool initialized;
     private float authoredFov;
     private Vector2 layoutSize;
     private float layoutAspect;
 
     public void Open(Camera selectCamera, BoxCollider stage, GameObject[] workers,
-        bool restore, System.Func<bool> play)
+        bool restore, UnityAction continueFromPlayerSelect)
     {
         view = selectCamera;
         platform = stage;
@@ -67,8 +69,7 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
         {
             if (!playButton.interactable) return;
             PlayerSelectionSession.Save(slots);
-            // Keep the outgoing menu visible behind the falling loading screen.
-            if (play()) enabled = false;
+            continueFromPlayerSelect();
         }, out TMP_Text continueLabel);
         continueLabel.fontSize = 28f;
         RectTransform playRect = playButton.image.rectTransform;
@@ -78,22 +79,21 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
         hint.rectTransform.pivot = new Vector2(0.5f, 0f);
         hint.text = $"{GameController.MinimumPlayers}+ players to start";
         BuildPhoneGuide();
-        LayoutCards();
-        Refresh();
-        InputSystem.onDeviceChange += OnDeviceChange;
+        initialized = true;
+        if (isActiveAndEnabled) ActivateSelection();
     }
 
     private void BuildPhoneGuide()
     {
-        phoneGuide = CreateRect("Phone Controller Guide", canvasRect, Vector2.zero, Vector2.zero);
+        phoneGuide = CreateRect("How to use Phone Controller", canvasRect, Vector2.zero, Vector2.zero);
         phoneGuide.anchorMin = phoneGuide.anchorMax = phoneGuide.pivot = new Vector2(1f, 0f);
         Image background = phoneGuide.gameObject.AddComponent<Image>();
         OfficeUITheme.StylePanel(background, 6);
         background.raycastTarget = false;
 
         float top = 12f;
-        AddPhoneGuideLine("Title", "How to Use Phone Controller", 23f, 12f, ref top);
-        AddPhoneGuideLine("PC Setup", "1. Download app on device", 15f, 12f, ref top);
+        AddPhoneGuideLine("Title", "How to use Phone Controller", 23f, 12f, ref top);
+        AddPhoneGuideLine("PC Setup", "1. Download app on main device", 15f, 12f, ref top);
         TMP_Text link = AddPhoneGuideLine("PC Download Link", RemoteGamepadUrl, 15f, 28f, ref top);
         link.color = OfficeUITheme.Amber;
         link.fontStyle = FontStyles.Underline;
@@ -106,10 +106,10 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
         download.colors = colors;
         OfficeSounds.AddButtonClick(download);
         download.onClick.AddListener(() => Application.OpenURL(RemoteGamepadUrl));
-        AddPhoneGuideLine("Phone Setup", "2. Download app on phone: Remote Gamepad (Android/iOS).", 15f, 12f, ref top);
-        AddPhoneGuideLine("Wi-Fi Setup", "3. Ensure device and phone are same Wi-Fi. Use device/phone hotspot if Wi-Fi has issues.", 15f, 12f, ref top);
+        AddPhoneGuideLine("Phone Setup", "2. Download app on PHONE: Remote Gamepad (Android/iOS).", 15f, 12f, ref top);
+        AddPhoneGuideLine("Wi-Fi Setup", "3. Open device hotspot and connect phone(s) to it.\n- Windows: Settings > Network & internet > Mobile hotspot.\n- Mac: System Settings > General > Sharing > Internet Sharing.\n*Connecting phone via same Wi-Fi is an alternative, but some Wi-Fis only allow 1 phone.", 15f, 12f, ref top);
         AddPhoneGuideLine("Connect", "4. Connect via app instructions and use default control.", 15f, 12f, ref top);
-        AddPhoneGuideLine("Join", "5. Click Phone icon and move joystick to join", 15f, 12f, ref top);
+        AddPhoneGuideLine("Join", "5. Click Phone icon and move joystick to join!", 15f, 12f, ref top);
         phoneGuide.sizeDelta = new Vector2(PhoneGuideWidth, top + 8f);
     }
 
@@ -207,7 +207,7 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
 
     private void Update()
     {
-        if (System.Array.FindIndex(slots, s => s.mode == PlayerControlMode.WaitingForGamepad) < 0)
+        if (!initialized || System.Array.FindIndex(slots, s => s.mode == PlayerControlMode.WaitingForGamepad) < 0)
             return;
         foreach (Gamepad pad in Gamepad.all)
             if (RemoteGamepadUtility.IsRemoteGamepad(pad, out _) && RemoteGamepadUtility.HasPairingInput(pad))
@@ -621,7 +621,31 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
         return outside + Mathf.Min(Mathf.Max(qx, qy), 0f) - radius;
     }
 
-    private void LateUpdate() => LayoutCards();
+    private void LateUpdate()
+    {
+        if (initialized) LayoutCards();
+    }
 
-    private void OnDisable() => InputSystem.onDeviceChange -= OnDeviceChange;
+    private void OnEnable()
+    {
+        if (initialized) ActivateSelection();
+    }
+
+    private void ActivateSelection()
+    {
+        InputSystem.onDeviceChange += OnDeviceChange;
+        for (int i = 0; i < slots.Length; i++)
+            if (!slots[i].IsDeviceAvailable)
+                slots[i].Clear();
+        LayoutCards();
+        Refresh();
+    }
+
+    private void OnDisable()
+    {
+        InputSystem.onDeviceChange -= OnDeviceChange;
+        foreach (GameObject preview in previews)
+            if (preview != null)
+                preview.SetActive(false);
+    }
 }

@@ -229,14 +229,13 @@ public class GameUI : OfficeMenuUI
     private void BuildPauseMenu(GameController controller)
     {
         pauseOverlay = CreatePauseMenu(canvasObject.transform, controller.LoadNextGame,
-            controller.ShowMenu, controller.ShowMainMenu, controller.LoadGame, out pauseNextGame);
+            controller.ShowGameSelect, controller.ShowMenu, controller.ShowMainMenu, controller.LoadGame, out pauseNextGame);
     }
-
-    internal bool BackFromPauseGameSelect() => BackFromGameSelect();
 
     public void ShowPauseMenu(bool visible)
     {
-        if (!visible) BackFromGameSelect();
+        if (pauseOverlay == null) return;
+
         pauseOverlay.SetActive(visible);
         if (visible)
             pauseNextGame.Select();
@@ -265,14 +264,16 @@ public class GameUI : OfficeMenuUI
         timerLabel = CreateText("Timer", root, new Vector2(0f, -27f), new Vector2(150f, 44f), 34f);
         timerLabel.rectTransform.anchorMin = timerLabel.rectTransform.anchorMax = new Vector2(0.5f, 1f);
 
-        const float cubeSize = 20f;
-        const float cubeSpacing = 28f;
+        const int cubeSize = 26;
+        const float cubeSpacing = 32f;
+        Sprite captureFace = CreateRoundedRectSprite(cubeSize, 10f);
         for (int i = 0; i < captureMarks.Length; i++)
         {
             float x = (i - (captureMarks.Length - 1) * 0.5f) * cubeSpacing;
-            RectTransform cube = CreateRect($"Capture {i + 1}", root, new Vector2(x, -61f), Vector2.one * cubeSize);
+            RectTransform cube = CreateRect($"Capture {i + 1}", root, new Vector2(x, -66f), Vector2.one * cubeSize);
             cube.anchorMin = cube.anchorMax = new Vector2(0.5f, 1f);
             Image face = cube.gameObject.AddComponent<Image>();
+            face.sprite = captureFace;
             face.color = new Color32(106, 106, 106, 255);
             face.raycastTarget = false;
             captureMarks[i] = CreateCaptureX(cube, 17f);

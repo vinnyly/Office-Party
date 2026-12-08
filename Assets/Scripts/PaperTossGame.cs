@@ -65,14 +65,14 @@ public sealed class PaperTossGame : OfficeMenuUI
     private const int RoundCount = 2;
     private const string NextGameScene = "Minigame 3";
     private const float RoundSeconds = 90f;
-    private const float BoogieGrantSeconds = RoundSeconds / 2f;
+    private const float BoogieGrantInterval = 30f;
     private const float DanceSeconds = 9f;
     private const float BombFlightSeconds = 0.56f;
     private const float BombAudioLeadSeconds = 0.15f;
     private const string BombResource = "Paper Toss Boogie Bomb";
     private const int FirstPeekRollSecond = 4;
     private const float LastPossiblePeek = RoundSeconds - PaperTossBoss.PeekSeconds;
-    private const float PeekChancePerSecond = 0.10f;
+    private const float PeekChancePerSecond = 0.15f;
     private static readonly int[] PeekWeights = { 18, 18, 18, 18, 13, 10, 5 };
 
     private static readonly Color Red = new Color32(225, 57, 65, 255);
@@ -82,6 +82,7 @@ public sealed class PaperTossGame : OfficeMenuUI
     [SerializeField] private Camera mainCamera;
     [SerializeField] private BoxCollider basketOpening;
     [SerializeField] private GameObject paperPrefab;
+    [SerializeField] private GameObject paperPreview;
     [SerializeField] private RuntimeAnimatorController typing;
     [SerializeField] private Station[] stations;
     [SerializeField] private PaperTossBoss boss;
@@ -113,7 +114,8 @@ public sealed class PaperTossGame : OfficeMenuUI
     private bool matchFinished;
     private PaperTossResults results;
     private PaperTossBombAssets bombAssets;
-    private bool bombGranted;
+    private float nextBombGrant;
+    private bool bombThrowInProgress;
     private Player bombHolder;
     private int bombTargetIndex;
     private float bombGrantedAt;
@@ -151,6 +153,9 @@ public sealed class PaperTossGame : OfficeMenuUI
 
     private void Start()
     {
+        if (paperPreview != null)
+            paperPreview.SetActive(false);
+
         mainCamera.rect = new Rect(0f, 0f, 1f, 1f);
         Bounds opening = basketOpening.bounds;
         rimCenter = new Vector3(opening.center.x, opening.max.y, opening.center.z);
@@ -234,7 +239,7 @@ public sealed class PaperTossGame : OfficeMenuUI
         {
             if (matchFinished)
                 OpenPlayerSelect();
-            else if (!paused || !BackFromGameSelect())
+            else
                 SetPaused(!paused);
             return;
         }
@@ -343,7 +348,8 @@ public sealed class PaperTossGame : OfficeMenuUI
         roundElapsed = 0f;
         nextPeekRollSecond = FirstPeekRollSecond;
         lastDisplayedSecond = -1;
-        bombGranted = false;
+        nextBombGrant = BoogieGrantInterval;
+        bombThrowInProgress = false;
         dancingPlayer = null;
 
         roundPlaying = true;
@@ -435,6 +441,8 @@ public sealed class PaperTossGame : OfficeMenuUI
 
     private void OpenPlayerSelect() => OpenIntro(PlayerSelectionSession.IntroScreen.PlayerSelect);
 
+    private void OpenGameSelect() => OpenIntro(PlayerSelectionSession.IntroScreen.GameSelect);
+
     private void OpenMainMenu() => OpenIntro(PlayerSelectionSession.IntroScreen.MainMenu);
 
     private void OpenIntro(PlayerSelectionSession.IntroScreen screen)
@@ -482,7 +490,6 @@ public sealed class PaperTossGame : OfficeMenuUI
             AudioListener.pause = audioPausedBefore;
             Cursor.lockState = cursorLockBeforePause;
             Cursor.visible = cursorVisibleBeforePause;
-            BackFromGameSelect();
             if (pauseOverlay != null)
                 pauseOverlay.SetActive(false);
             EventSystem.current?.SetSelectedGameObject(null);
@@ -551,7 +558,8 @@ public sealed class PaperTossGame : OfficeMenuUI
         if (bombAssets == null)
             return;
 
-        if (!bombGranted && roundElapsed >= BoogieGrantSeconds && players.Count > 1)
+        if (roundElapsed >= nextBombGrant && players.Count > 1 && bombHolder == null && !bombThrowInProgress &&
+            (dancingPlayer == null || !dancingPlayer.actor.IsDancing))
         {
             var eligible = players.FindAll(player => !player.throwing && !player.beingCaptured && AimButton(player.slot) != null);
             if (eligible.Count > 0)
@@ -569,7 +577,7 @@ public sealed class PaperTossGame : OfficeMenuUI
         if (throwButton == null || holder.heldBomb == null)
         {
             ClearHeldBomb();
-            bombGranted = false;
+            nextBombGrant = roundElapsed;
             return;
         }
 
@@ -587,6 +595,7 @@ public sealed class PaperTossGame : OfficeMenuUI
             return;
 
         bombHolder = null;
+        bombThrowInProgress = true;
         bombTargetOutline.Show(null);
         bombPrompt.gameObject.SetActive(false);
         PlaySound(throwSound, 0.65f);
@@ -596,6 +605,8 @@ public sealed class PaperTossGame : OfficeMenuUI
             holder.heldBomb = null;
             if (bomb != null)
                 StartCoroutine(FlyBoogieBomb(bomb.transform, target));
+            else
+                bombThrowInProgress = false;
         }));
     }
 
@@ -607,7 +618,7 @@ public sealed class PaperTossGame : OfficeMenuUI
             CancelAim(player);
 
         player.heldBomb = bomb;
-        bombGranted = true;
+        nextBombGrant = (Mathf.Floor(roundElapsed / BoogieGrantInterval) + 1f) * BoogieGrantInterval;
         bombGrantedAt = Time.time;
         bombHolder = player;
         bombTargetIndex = players.IndexOf(player);
@@ -672,6 +683,7 @@ public sealed class PaperTossGame : OfficeMenuUI
             CancelAim(target);
         dancingPlayer = target;
         target.actor.BeginDance(bombAssets.dancing, DanceSeconds);
+        bombThrowInProgress = false;
         shotsInFlight--;
     }
 
@@ -902,7 +914,7 @@ public sealed class PaperTossGame : OfficeMenuUI
         selectKey = AddBombPromptRow("Select", 14f);
         throwKey = AddBombPromptRow("Throw", -14f);
         bombPrompt.gameObject.SetActive(false);
-        pauseOverlay = CreatePauseMenu(hud, LoadNextGame, OpenPlayerSelect, OpenMainMenu, LoadGame, out pauseNextGame);
+        pauseOverlay = CreatePauseMenu(hud, LoadNextGame, OpenGameSelect, OpenPlayerSelect, OpenMainMenu, LoadGame, out pauseNextGame);
     }
 
     private TMP_Text AddBombPromptRow(string action, float y)

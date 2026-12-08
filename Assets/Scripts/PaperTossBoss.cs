@@ -29,6 +29,8 @@ public sealed class PaperTossBoss : MonoBehaviour
     [SerializeField] private GameObject starsPrefab;
     [SerializeField] private AudioClip grabSound;
     [SerializeField] private AudioClip slapLoop;
+    [SerializeField] private Transform captureHand;
+    [SerializeField] private Transform[] captureFingers;
 
     private Transform visual;
     private AudioSource effectsAudio;
@@ -70,6 +72,8 @@ public sealed class PaperTossBoss : MonoBehaviour
             animator.applyRootMotion = false;
         }
         visual.gameObject.SetActive(false);
+        if (captureHand != null)
+            captureHand.gameObject.SetActive(false);
 
         HideMarkers(peekAngles);
         HideMarkers(beatingAnchors);
@@ -187,10 +191,13 @@ public sealed class PaperTossBoss : MonoBehaviour
         Vector3 coverHip = cover + Vector3.up * 0.24f - approach * 0.28f;
         Vector3 seatHip = player.SeatPosition;
         Quaternion gripRotation = Quaternion.LookRotation(approach);
-        Transform hand = MakeHand(out Transform[] fingers);
+        Transform[] fingers = captureFingers;
+        Transform hand = captureHand != null ? captureHand : MakeHand(out fingers);
         Vector3 handOffset = Vector3.up * GrabHeight;
         Vector3 coverGrab = coverHip + handOffset;
-        hand.rotation = gripRotation;
+        hand.SetPositionAndRotation(coverGrab, gripRotation);
+        CurlFingers(fingers, 0f);
+        hand.gameObject.SetActive(true);
 
         const float reachSeconds = 0.29f;
         for (float elapsed = 0f; elapsed < reachSeconds; elapsed += Time.deltaTime)
@@ -220,7 +227,10 @@ public sealed class PaperTossBoss : MonoBehaviour
             yield return null;
         }
         player.ShowModel(false);
-        Destroy(hand.gameObject);
+        if (hand == captureHand)
+            hand.gameObject.SetActive(false);
+        else
+            Destroy(hand.gameObject);
 
         yield return new WaitForSeconds(ScuffleDelaySeconds);
         GameObject effects = CreateScuffle(beatingPosition, out Transform stars, out ParticleSystem smoke);

@@ -42561,7 +42561,7 @@ GameObject:
   - component: {fileID: 2149000001}
   - component: {fileID: 2149000002}
   m_Layer: 0
-  m_Name: Dance Battle
+  m_Name: Dance Break
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

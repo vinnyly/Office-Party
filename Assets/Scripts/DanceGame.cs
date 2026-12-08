@@ -16,6 +16,9 @@ public sealed class DanceGame : OfficeMenuUI
 {
     private const int SuperDanceStreak = 20;
     private const double SuperDanceInterval = 4.0;
+    private const int TrackPreviewStartSeconds = 30;
+    private const float TrackPreviewVolume = 0.4f;
+    private const float TrackPreviewFadeSeconds = 0.5f;
     private static readonly double[] DanceIntervals = { 7, 9, 8, 6 };
     private static readonly string[] SuperDanceMessages = { "HIGH PERFORMER!", "ON FIREEE!", "SUPER STAR" };
     [SerializeField] private Camera mainCamera;
@@ -56,7 +59,8 @@ public sealed class DanceGame : OfficeMenuUI
     private RectTransform screen;
     private TMP_Text songLabel;
     private AudioSource music;
-    private AudioSource instructionsMusic;
+    private AudioSource menuMusic;
+    private Coroutine trackPreview;
     private float roundMusicVolume;
     private AudioSource hitSounds;
     private AudioClip keyHit;
@@ -117,6 +121,8 @@ public sealed class DanceGame : OfficeMenuUI
         }
         music = gameObject.AddComponent<AudioSource>();
         music.playOnAwake = false;
+        menuMusic = gameObject.AddComponent<AudioSource>();
+        menuMusic.playOnAwake = false;
         hitSounds = gameObject.AddComponent<AudioSource>();
         hitSounds.playOnAwake = false;
         hitSounds.priority = 64;
@@ -125,21 +131,18 @@ public sealed class DanceGame : OfficeMenuUI
         NewScreen("Dance Instructions");
         if (instructionsMusicClip != null)
         {
-            instructionsMusic = gameObject.AddComponent<AudioSource>();
-            instructionsMusic.playOnAwake = false;
-            instructionsMusic.loop = true;
-            instructionsMusic.clip = instructionsMusicClip;
-            instructionsMusic.volume = instructionsMusicVolume;
-            instructionsMusic.Play();
+            menuMusic.loop = true;
+            menuMusic.clip = instructionsMusicClip;
+            menuMusic.volume = instructionsMusicVolume;
+            menuMusic.Play();
         }
         screen.gameObject.AddComponent<MinigameInstructions>().ShowDance(screen, ShowSongPicker, FadeInstructionsMusic);
     }
 
     private void FadeInstructionsMusic(float progress)
     {
-        if (instructionsMusic == null) return;
-        instructionsMusic.volume = instructionsMusicVolume * (1f - progress);
-        if (progress >= 1f) instructionsMusic.Stop();
+        menuMusic.volume = instructionsMusicVolume * (1f - progress);
+        if (progress >= 1f) menuMusic.Stop();
     }
 
     private static bool IsHumanoidClip(AnimationClip clip) => clip != null && clip.humanMotion;
@@ -191,6 +194,7 @@ public sealed class DanceGame : OfficeMenuUI
 
     private void NewScreen(string title)
     {
+        StopMenuMusic();
         if (screen != null)
         {
             screen.gameObject.SetActive(false);
@@ -217,58 +221,70 @@ public sealed class DanceGame : OfficeMenuUI
         }
 
         NewScreen("Song Selection");
-        screen.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.55f);
-        RectTransform card = CreateRect("Song Card", screen, Vector2.zero, new Vector2(650f, 430f));
-        OfficeUITheme.StylePanel(card.gameObject.AddComponent<Image>(), 12);
-        CreateText("Title", card, new Vector2(0f, 164f), new Vector2(600f, 64f), 48f).text = "Select a Song";
-        RectTransform artwork = CreateRect("Artwork Placeholder", card, new Vector2(0f, 24f), Vector2.one * 172f);
-        Image placeholder = artwork.gameObject.AddComponent<Image>();
-        placeholder.sprite = outline;
-        placeholder.color = new Color32(138, 138, 138, 255);
-        placeholder.raycastTarget = false;
-        TMP_Text title = CreateText("Song Name", card, new Vector2(0f, -94f), new Vector2(580f, 52f), 24f);
         int index = Mathf.Max(0, choices.FindIndex(choice => choice.track == selectedTrack));
-        title.text = choices[index].track.clip.name;
-
-        void Browse(int direction)
-        {
-            index = (index + direction + choices.Count) % choices.Count;
-            title.text = choices[index].track.clip.name;
-        }
-
-        Button previous = CreateSongArrow(card, "Previous Song", -132f, () => Browse(-1));
-        Button next = CreateSongArrow(card, "Next Song", 132f, () => Browse(1));
-        pickPlay = CreateButton("Play", card, -161f, 220f, 48f, () =>
-        {
-            (selectedTrack, chart) = choices[index];
-            StartCoroutine(StartSong(selectedTrack, 0));
-        }, out _);
-        Button play = pickPlay;
-        if (choices.Count > 1)
-        {
-            play.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = previous, selectOnRight = next, selectOnUp = next };
-            previous.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnRight = next, selectOnDown = play };
-            next.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = previous, selectOnDown = play };
-        }
-        else
-        {
-            previous.interactable = next.interactable = false;
-        }
-        if (!SceneLoadTransition.IsActive) play.Select();
+        pickPlay = BuildSelectionPicker(screen, "Select a Song", choices.Count, index,
+            i => choices[i].track.clip.name, i =>
+            {
+                (selectedTrack, chart) = choices[i];
+                StartCoroutine(StartSong(selectedTrack, 0));
+            }, i => Resources.Load<Texture2D>($"Track {Array.IndexOf(tracks, choices[i].track) + 1} Thumbnail"),
+            selectionChanged: i =>
+            {
+                CancelTrackPreview();
+                trackPreview = StartCoroutine(PlayTrackPreview(choices[i].track.clip));
+            });
+        if (!SceneLoadTransition.IsActive) pickPlay.Select();
     }
 
-    private Button CreateSongArrow(RectTransform card, string name, float x, UnityEngine.Events.UnityAction browse)
+    private void StopMenuMusic()
     {
-        Button button = CreateButton(name, card, 24f, 54f, 54f, browse, out TMP_Text label);
-        label.enabled = false;
-        RectTransform buttonRect = (RectTransform)button.transform;
-        buttonRect.anchoredPosition += Vector2.right * x;
-        RectTransform arrow = CreateRect("Arrow", buttonRect, Vector2.zero, new Vector2(23f, 21f));
-        if (x < 0f) arrow.localRotation = Quaternion.Euler(0f, 0f, 180f);
-        DanceArrow icon = arrow.gameObject.AddComponent<DanceArrow>();
-        icon.color = Color.black;
-        icon.raycastTarget = false;
-        return button;
+        CancelTrackPreview();
+        if (menuMusic != null) menuMusic.Stop();
+    }
+
+    private void CancelTrackPreview()
+    {
+        if (trackPreview == null) return;
+        StopCoroutine(trackPreview);
+        trackPreview = null;
+    }
+
+    private IEnumerator PlayTrackPreview(AudioClip clip)
+    {
+        if (menuMusic.isPlaying && menuMusic.volume > 0f)
+            yield return FadeTrackPreview(0f);
+        menuMusic.Stop();
+
+        if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
+        while (clip.loadState == AudioDataLoadState.Loading) yield return null;
+        if (clip.loadState != AudioDataLoadState.Loaded) yield break;
+
+        // Let the picker render and wait out a loading reveal before starting the audio.
+        yield return null;
+        while (SceneLoadTransition.IsActive) yield return null;
+
+        menuMusic.clip = clip;
+        menuMusic.loop = false;
+        menuMusic.volume = 0f;
+        int startSample = TrackPreviewStartSeconds * clip.frequency;
+        menuMusic.timeSamples = startSample < clip.samples ? startSample : 0;
+        double startAt = AudioSettings.dspTime + 0.08;
+        menuMusic.PlayScheduled(startAt);
+        while (AudioSettings.dspTime < startAt) yield return null;
+        yield return FadeTrackPreview(TrackPreviewVolume);
+    }
+
+    private IEnumerator FadeTrackPreview(float targetVolume)
+    {
+        float startVolume = menuMusic.volume;
+        float elapsed = 0f;
+        while (elapsed < TrackPreviewFadeSeconds)
+        {
+            menuMusic.volume = Mathf.Lerp(startVolume, targetVolume, elapsed / TrackPreviewFadeSeconds);
+            yield return null;
+            elapsed += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+        }
+        menuMusic.volume = targetVolume;
     }
 
 #if UNITY_EDITOR
@@ -295,7 +311,6 @@ public sealed class DanceGame : OfficeMenuUI
 
     private IEnumerator StartSong(DanceTrack track, double from)
     {
-        if (instructionsMusic != null) instructionsMusic.Stop();
         if (streakSpotlights != null) streakSpotlights.SetStreaks(0);
         NewScreen("Dance Round");
         songLabel = CreateText("Song", screen, new Vector2(0f, 26f), new Vector2(780f, 38f), 22f);
@@ -329,6 +344,7 @@ public sealed class DanceGame : OfficeMenuUI
                 player.binding.mode, outline, roundedSquareSprite, player.score, noteFinish);
         }
         pauseOverlay = CreatePauseMenu(screen, () => SetPaused(false),
+            () => LeaveRound(PlayerSelectionSession.IntroScreen.GameSelect),
             () => LeaveRound(PlayerSelectionSession.IntroScreen.PlayerSelect),
             () => LeaveRound(PlayerSelectionSession.IntroScreen.MainMenu), LoadGame, out resumeButton, "Resume");
         resumedAt = 0;
@@ -353,7 +369,7 @@ public sealed class DanceGame : OfficeMenuUI
     private void StartDances(double firstAudioTime)
     {
         if (danceClips.Length == 0) return;
-        danceGraph = PlayableGraph.Create("Dance Battle Animations");
+        danceGraph = PlayableGraph.Create("Dance Break Animations");
         foreach (Player player in players)
         {
             player.animator.applyRootMotion = false;
@@ -434,7 +450,7 @@ public sealed class DanceGame : OfficeMenuUI
         }
         playing = false;
         if (music != null) music.Stop();
-        if (instructionsMusic != null) instructionsMusic.Stop();
+        StopMenuMusic();
         if (hitSounds != null) hitSounds.Stop();
         SetPaused(false);
         StopDances();
@@ -445,7 +461,7 @@ public sealed class DanceGame : OfficeMenuUI
         if (!playing || SceneLoadTransition.IsActive) return;
         if (Keyboard.current?.escapeKey.wasPressedThisFrame == true || PausePressedOnGamepad())
         {
-            if (!paused || !BackFromGameSelect()) SetPaused(!paused);
+            SetPaused(!paused);
         }
     }
 
@@ -485,7 +501,6 @@ public sealed class DanceGame : OfficeMenuUI
             Time.timeScale = timeScaleBeforePause;
             Cursor.lockState = cursorLockBeforePause;
             Cursor.visible = cursorVisibleBeforePause;
-            BackFromGameSelect();
             if (pauseOverlay != null) pauseOverlay.SetActive(false);
             EventSystem.current?.SetSelectedGameObject(null);
         }
@@ -562,7 +577,7 @@ public sealed class DanceGame : OfficeMenuUI
                 return lane switch { 0 => keys.leftArrowKey, 1 => keys.downArrowKey, 2 => keys.upArrowKey, _ => keys.rightArrowKey };
         }
         if (slot.mode == PlayerControlMode.RemoteGamepad && device.deviceId == slot.gamepadDeviceId && device is Gamepad pad)
-            return lane switch { 0 => pad.dpad.left, 1 => pad.dpad.down, 2 => pad.dpad.up, _ => pad.dpad.right };
+            return lane switch { 0 => pad.buttonWest, 1 => pad.buttonSouth, 2 => pad.buttonNorth, _ => pad.buttonEast };
         return null;
     }
 

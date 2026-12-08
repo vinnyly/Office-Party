@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -15,13 +16,8 @@ public abstract class OfficeMenuUI : MonoBehaviour
     };
 
     protected Sprite roundedSquareSprite;
+    private Sprite pickerTileMask;
     protected readonly List<Object> generatedAssets = new List<Object>();
-    private RectTransform pauseCard;
-    private RectTransform gameSelectCard;
-    private Button gameSelectButton;
-    private MasterVolumeDial pauseVolume;
-    private static Sprite volumeFace;
-    private static Sprite volumeRing;
 
     protected static RectTransform CreateRect(
         string name,
@@ -125,58 +121,188 @@ public abstract class OfficeMenuUI : MonoBehaviour
         return button;
     }
 
-    protected GameObject CreatePauseMenu(Transform parent, UnityAction nextGame, UnityAction playerSelect,
+    protected Button BuildSelectionPicker(RectTransform root, string title, int count, int index,
+        System.Func<int, string> getName, UnityAction<int> playSelection,
+        System.Func<int, Texture2D> getThumbnail, UnityAction returnToPlayers = null,
+        UnityAction<int> selectionChanged = null)
+    {
+        const int tileSize = 413;
+        const float artworkY = 17f;
+        const float cardHeight = 624f;
+        const float footerButtonHeight = 48f;
+        const float footerBottomPadding = 24f;
+        const float footerY = -cardHeight * 0.5f + footerBottomPadding + footerButtonHeight * 0.5f;
+        root.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.55f);
+        RectTransform card = CreateRect("Selection Card", root, Vector2.zero, new Vector2(752f, cardHeight));
+        root.gameObject.AddComponent<PickerCardFit>().Bind(root, card);
+        OfficeUITheme.StylePanel(card.gameObject.AddComponent<Image>(), 12);
+        CreateText("Title", card, new Vector2(0f, 269f), new Vector2(700f, 64f), 48f).text = title;
+
+        var textures = new Texture2D[count];
+        for (int i = 0; i < count; i++)
+            textures[i] = getThumbnail(i);
+
+        RectTransform artwork = CreateRect("Artwork Carousel", card, new Vector2(0f, artworkY), Vector2.one * tileSize);
+        if (pickerTileMask == null) pickerTileMask = CreateRoundedRectSprite(tileSize, 10f);
+        RawImage front = CreatePickerTile(artwork, pickerTileMask);
+        RawImage incoming = CreatePickerTile(artwork, pickerTileMask);
+        RectTransform frontTile = (RectTransform)front.transform.parent;
+        RectTransform incomingTile = (RectTransform)incoming.transform.parent;
+        SetPickerTexture(front, textures[index]);
+        incomingTile.gameObject.SetActive(false);
+        TMP_Text name = CreateText("Selection Name", card, new Vector2(0f, -216f), new Vector2(700f, 40f), 24f);
+        name.text = getName(index);
+
+        var browseSteps = new Queue<int>();
+        bool rotating = false;
+
+        IEnumerator RotateTiles()
+        {
+            rotating = true;
+            while (browseSteps.Count > 0 && root != null && root.gameObject.activeInHierarchy)
+            {
+                int direction = browseSteps.Dequeue();
+                index = (index + direction + count) % count;
+                name.text = getName(index);
+                selectionChanged?.Invoke(index);
+                SetPickerTexture(incoming, textures[index]);
+                PosePickerTile(incomingTile, incoming, direction * 90f);
+                incomingTile.gameObject.SetActive(true);
+
+                const float duration = 0.32f;
+                for (float elapsed = 0f; elapsed < duration;)
+                {
+                    yield return null;
+                    if (root == null || !root.gameObject.activeInHierarchy) break;
+                    elapsed += Time.unscaledDeltaTime;
+                    float turn = Mathf.SmoothStep(0f, 90f, Mathf.Clamp01(elapsed / duration));
+                    PosePickerTile(frontTile, front, -direction * turn);
+                    PosePickerTile(incomingTile, incoming, direction * (90f - turn));
+                }
+                if (root == null) break;
+
+                PosePickerTile(incomingTile, incoming, 0f);
+                frontTile.gameObject.SetActive(false);
+                (front, incoming) = (incoming, front);
+                (frontTile, incomingTile) = (incomingTile, frontTile);
+            }
+            browseSteps.Clear();
+            rotating = false;
+        }
+
+        void Browse(int direction)
+        {
+            browseSteps.Enqueue(direction);
+            if (!rotating) StartCoroutine(RotateTiles());
+        }
+
+        Button previous = CreatePickerArrow(card, "Previous", new Vector2(-334f, artworkY), () => Browse(-1));
+        Button next = CreatePickerArrow(card, "Next", new Vector2(334f, artworkY), () => Browse(1));
+        Button play = CreateButton("Play", card, footerY, 220f, footerButtonHeight, () => playSelection(index), out _);
+        Button back = null;
+        if (returnToPlayers != null)
+        {
+            back = CreateButton("Player Select", card, footerY, 170f, footerButtonHeight, returnToPlayers, out TMP_Text backLabel);
+            OfficeUITheme.StyleWhiteResultButton(back, backLabel);
+            ((RectTransform)back.transform).anchoredPosition += Vector2.left * 263f;
+            back.navigation = new Navigation
+                { mode = Navigation.Mode.Explicit, selectOnRight = play, selectOnUp = previous };
+        }
+        if (count > 1)
+        {
+            play.navigation = new Navigation
+                { mode = Navigation.Mode.Explicit, selectOnLeft = back != null ? back : previous, selectOnRight = next, selectOnUp = next };
+            previous.navigation = new Navigation
+                { mode = Navigation.Mode.Explicit, selectOnRight = next, selectOnDown = back != null ? back : play };
+            next.navigation = new Navigation
+                { mode = Navigation.Mode.Explicit, selectOnLeft = previous, selectOnDown = play };
+        }
+        else
+        {
+            previous.interactable = next.interactable = false;
+        }
+        selectionChanged?.Invoke(index);
+        return play;
+    }
+
+    private static RawImage CreatePickerTile(RectTransform artwork, Sprite mask)
+    {
+        RectTransform tile = CreateRect("Artwork Tile", artwork, Vector2.zero, artwork.sizeDelta);
+        Image roundedImage = tile.gameObject.AddComponent<Image>();
+        roundedImage.sprite = mask;
+        roundedImage.raycastTarget = false;
+        tile.gameObject.AddComponent<Mask>().showMaskGraphic = false;
+
+        RawImage thumbnail = CreateRect("Thumbnail", tile, Vector2.zero, tile.sizeDelta).gameObject.AddComponent<RawImage>();
+        thumbnail.raycastTarget = false;
+        return thumbnail;
+    }
+
+    private static void SetPickerTexture(RawImage thumbnail, Texture2D texture)
+    {
+        thumbnail.texture = texture;
+        float aspect = texture != null ? (float)texture.width / texture.height : 1f;
+        float width = Mathf.Min(1f, 1f / aspect);
+        float height = Mathf.Min(1f, aspect);
+        thumbnail.uvRect = new Rect((1f - width) * 0.5f, (1f - height) * 0.5f, width, height);
+        thumbnail.color = texture != null ? Color.white : Color.gray;
+    }
+
+    private static void PosePickerTile(RectTransform tile, RawImage thumbnail, float angle)
+    {
+        // Both tiles turn around the same vertical axis, half a tile behind the front face.
+        float radians = angle * Mathf.Deg2Rad;
+        float radius = tile.rect.width * 0.5f;
+        float depth = 1f - Mathf.Cos(radians);
+        tile.anchoredPosition3D = new Vector3(radius * Mathf.Sin(radians), 0f, radius * depth);
+        tile.localRotation = Quaternion.Euler(0f, -angle, 0f);
+        Color faceColor = thumbnail.texture != null ? Color.white : Color.gray;
+        thumbnail.color = Color.Lerp(faceColor, Color.black, depth * 0.45f);
+    }
+
+    private static Button CreatePickerArrow(RectTransform card, string name, Vector2 position, UnityAction browse)
+    {
+        RectTransform hitArea = CreateRect(name, card, position, new Vector2(58f, 72f));
+        Image hitGraphic = hitArea.gameObject.AddComponent<Image>();
+        hitGraphic.color = Color.clear;
+        hitGraphic.canvasRenderer.cullTransparentMesh = false;
+
+        RectTransform arrow = CreateRect("Arrow", hitArea, Vector2.zero, new Vector2(58f, 48f));
+        if (position.x < 0f) arrow.localRotation = Quaternion.Euler(0f, 0f, 180f);
+        DanceArrow icon = arrow.gameObject.AddComponent<DanceArrow>();
+        icon.raycastTarget = false;
+        Button button = hitArea.gameObject.AddComponent<Button>();
+        button.targetGraphic = icon;
+        button.onClick.AddListener(browse);
+        OfficeUITheme.StyleButton(button);
+        ColorBlock colors = button.colors;
+        colors.normalColor = new Color(0.82f, 0.82f, 0.82f);
+        button.colors = colors;
+        return button;
+    }
+
+    protected GameObject CreatePauseMenu(Transform parent, UnityAction nextGame, UnityAction gameSelect, UnityAction playerSelect,
         UnityAction mainMenu, UnityAction<string> loadGame, out Button next, string primaryLabel = "Next Game")
     {
         RectTransform root = CreateRect("Pause Menu", parent, Vector2.zero, Vector2.zero);
         root.anchorMin = Vector2.zero;
         root.anchorMax = Vector2.one;
         root.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.65f);
-        pauseVolume = CreateMasterVolumeDial(root, bottomRight: false);
+        MasterVolumeBar pauseVolume = CreateMasterVolumeBar(root, bottomRight: false);
 
-        pauseCard = CreatePauseCard(root, "Pause Card", "Paused", 422f);
-        gameSelectCard = CreatePauseCard(root, "Game Select Card", "Game Select");
-        next = CreateButton(primaryLabel, pauseCard, 90f, 360f, 50f, nextGame, out _);
-        Button restart = AddPauseOption("Restart", pauseCard, 34f, () => loadGame(root.gameObject.scene.name));
-
-        Button boss = AddPauseOption("Avoid the Boss", gameSelectCard, 62f, () => loadGame("Minigame 1"));
-        Button basketball = AddPauseOption("Trash Basketball", gameSelectCard, 6f, () => loadGame("Minigame 2"));
-        Button dance = AddPauseOption("Dance Battle", gameSelectCard, -50f, () => loadGame("Minigame 3"));
-        Button back = AddPauseOption("Back", gameSelectCard, -106f, () => BackFromGameSelect());
-        SetVerticalNavigation(pauseVolume, boss, basketball, dance, back);
-        gameSelectCard.gameObject.SetActive(false);
-
-        gameSelectButton = AddPauseOption("Game Select", pauseCard, -22f, () =>
-        {
-            pauseCard.gameObject.SetActive(false);
-            gameSelectCard.gameObject.SetActive(true);
-            pauseVolume.SetReturnTarget(boss);
-            boss.Select();
-        });
-        Button select = AddPauseOption("Player Select", pauseCard, -78f, playerSelect);
-        Button menu = AddPauseOption("Main Menu", pauseCard, -134f, mainMenu);
+        const float cardHeight = 442f;
+        RectTransform pauseCard = CreateRect("Pause Card", root, Vector2.zero, new Vector2(420f, cardHeight));
+        OfficeUITheme.StylePanel(pauseCard.gameObject.AddComponent<Image>(), 6);
+        CreateText("Title", pauseCard, new Vector2(0f, cardHeight * 0.5f - 50f), new Vector2(380f, 64f), 54f).text = "Paused";
+        next = CreateButton(primaryLabel, pauseCard, 100f, 360f, 50f, nextGame, out _);
+        Button restart = AddPauseOption("Restart", pauseCard, 44f, () => loadGame(root.gameObject.scene.name));
+        Button gameSelectButton = AddPauseOption("Game Select", pauseCard, -32f, gameSelect);
+        Button select = AddPauseOption("Player Select", pauseCard, -88f, playerSelect);
+        Button menu = AddPauseOption("Main Menu", pauseCard, -144f, mainMenu);
         SetVerticalNavigation(pauseVolume, next, restart, gameSelectButton, select, menu);
         pauseVolume.SetReturnTarget(next);
         root.gameObject.SetActive(false);
         return root.gameObject;
-    }
-
-    protected bool BackFromGameSelect()
-    {
-        if (gameSelectCard == null || !gameSelectCard.gameObject.activeSelf) return false;
-        gameSelectCard.gameObject.SetActive(false);
-        pauseCard.gameObject.SetActive(true);
-        pauseVolume.SetReturnTarget(gameSelectButton);
-        gameSelectButton.Select();
-        return true;
-    }
-
-    private static RectTransform CreatePauseCard(Transform parent, string name, string title, float height = 366f)
-    {
-        RectTransform card = CreateRect(name, parent, Vector2.zero, new Vector2(420f, height));
-        OfficeUITheme.StylePanel(card.gameObject.AddComponent<Image>(), 6);
-        CreateText("Title", card, new Vector2(0f, height * 0.5f - 50f), new Vector2(380f, 64f), 54f).text = title;
-        return card;
     }
 
     private Button AddPauseOption(string label, Transform parent, float y, UnityAction action)
@@ -200,51 +326,28 @@ public abstract class OfficeMenuUI : MonoBehaviour
         }
     }
 
-    internal static MasterVolumeDial CreateMasterVolumeDial(Transform parent, bool bottomRight)
+    internal static MasterVolumeBar CreateMasterVolumeBar(Transform parent, bool bottomRight)
     {
-        RectTransform root = CreateRect("Master Volume", parent, Vector2.zero, new Vector2(136f, 116f));
+        RectTransform root = CreateRect("Master Volume", parent, Vector2.zero, new Vector2(166f, 78f));
         root.anchorMin = root.anchorMax = root.pivot = new Vector2(1f, bottomRight ? 0f : 0.5f);
         root.anchoredPosition = bottomRight ? new Vector2(-20f, 14f) : new Vector2(-24f, 0f);
-        CreateText("Label", root, new Vector2(0f, 45f), new Vector2(136f, 26f), 18f).text = "Master Volume";
+        CreateText("Label", root, new Vector2(0f, 27f), new Vector2(166f, 24f), 18f).text = "Master Volume";
 
-        if (volumeFace == null) volumeFace = MakeRoundedRectSprite(64, 32f);
-        if (volumeRing == null) volumeRing = MakeRoundedRectSprite(64, 32f, 4f);
-        RectTransform knob = CreateRect("Volume Dial", root, new Vector2(0f, -8f), new Vector2(88f, 88f));
-        Image face = knob.gameObject.AddComponent<Image>();
-        face.sprite = volumeFace;
-        face.color = new Color32(24, 24, 24, 250);
-        MasterVolumeDial dial = knob.gameObject.AddComponent<MasterVolumeDial>();
-        dial.targetGraphic = face;
-        ColorBlock colors = dial.colors;
-        colors.normalColor = new Color(0.78f, 0.78f, 0.78f, 1f);
-        colors.selectedColor = new Color(1f, 1f, 1f, 1f);
-        colors.colorMultiplier = 2f;
-        dial.colors = colors;
+        RectTransform barRect = CreateRect("Volume Bar", root, Vector2.zero, new Vector2(148f, 32f));
+        MasterVolumeTrack track = barRect.gameObject.AddComponent<MasterVolumeTrack>();
+        MasterVolumeBar bar = barRect.gameObject.AddComponent<MasterVolumeBar>();
+        bar.transition = Selectable.Transition.None;
 
-        Image AddRing(string name, Color color)
-        {
-            var rect = CreateRect(name, knob, Vector2.zero, new Vector2(82f, 82f));
-            rect.localRotation = Quaternion.Euler(0f, 0f, -45f);
-            Image ring = rect.gameObject.AddComponent<Image>();
-            ring.sprite = volumeRing;
-            ring.type = Image.Type.Filled;
-            ring.fillMethod = Image.FillMethod.Radial360;
-            ring.fillOrigin = (int)Image.Origin360.Bottom;
-            ring.fillAmount = MasterVolumeDial.Sweep / 360f;
-            ring.color = color;
-            ring.raycastTarget = false;
-            return ring;
-        }
+        RectTransform divider = CreateRect("Divider", barRect, Vector2.zero, new Vector2(8f, 29f));
+        divider.localRotation = Quaternion.Euler(0f, 0f, 4f);
+        divider.gameObject.AddComponent<MasterVolumeDivider>();
+        Outline border = divider.gameObject.AddComponent<Outline>();
+        border.effectColor = Color.black;
+        border.effectDistance = new Vector2(2f, -2f);
 
-        AddRing("Volume Track", new Color32(120, 120, 120, 255));
-        Image fill = AddRing("Volume Level", OfficeUITheme.Amber);
-        RectTransform pointer = CreateRect("Pointer", knob, Vector2.zero, Vector2.zero);
-        Image mark = CreateRect("Mark", pointer, new Vector2(0f, 28f), new Vector2(3f, 9f)).gameObject.AddComponent<Image>();
-        mark.color = OfficeUITheme.Ink;
-        mark.raycastTarget = false;
-        TMP_Text percent = CreateText("Percent", knob, Vector2.zero, new Vector2(58f, 26f), 20f);
-        dial.Bind(fill, pointer, percent);
-        return dial;
+        TMP_Text percent = CreateText("Percent", root, new Vector2(0f, -27f), new Vector2(58f, 22f), 16f);
+        bar.Bind(track, divider, percent);
+        return bar;
     }
 
     protected Sprite CreateRoundedRectSprite(int size, float radius, float strokeWidth = 0f)
@@ -310,5 +413,28 @@ public abstract class OfficeMenuUI : MonoBehaviour
     {
         foreach (Object asset in generatedAssets)
             Destroy(asset);
+    }
+}
+
+internal sealed class PickerCardFit : MonoBehaviour
+{
+    private RectTransform viewport;
+    private RectTransform card;
+
+    internal void Bind(RectTransform viewport, RectTransform card)
+    {
+        this.viewport = viewport;
+        this.card = card;
+        OnRectTransformDimensionsChange();
+    }
+
+    private void OnRectTransformDimensionsChange()
+    {
+        if (card == null) return;
+
+        Vector2 available = viewport.rect.size - Vector2.one * 16f;
+        Vector2 size = card.sizeDelta;
+        float scale = Mathf.Clamp01(Mathf.Min(available.x / size.x, available.y / size.y));
+        card.localScale = Vector3.one * scale;
     }
 }

@@ -11,6 +11,7 @@ internal sealed class DanceLanes : OfficeMenuUI
     private const float HitEffectSeconds = 0.20f;
     private static readonly string[] Letters = { "A", "S", "W", "D" };
     private static readonly string[] Arrows = { "←", "↓", "↑", "→" };
+    private static readonly string[] FaceButtons = { "X", "A", "Y", "B" };
     private static readonly Color32[] LaneColors =
     {
         new Color32(178, 129, 246, 255), new Color32(89, 195, 245, 255),
@@ -51,13 +52,20 @@ internal sealed class DanceLanes : OfficeMenuUI
     private float bottom;
     private Material noteFinish;
 
+    internal static (string key, Color32 color) KeyboardNote(int lane) => (Letters[lane], LaneColors[lane]);
+
     internal void Build(RectTransform hud, int number, float scoreX, PlayerControlMode mode, Sprite outline, Sprite fill,
         DanceScore score, Material noteFinish)
     {
         row = (RectTransform)transform;
         row.SetAsFirstSibling();
-        useArrows = mode != PlayerControlMode.Wasd;
-        labels = useArrows ? Arrows : Letters;
+        labels = mode switch
+        {
+            PlayerControlMode.Wasd => Letters,
+            PlayerControlMode.RemoteGamepad => FaceButtons,
+            _ => Arrows
+        };
+        useArrows = labels == Arrows;
         roundedSquareSprite = fill;
         this.noteFinish = noteFinish;
         for (int lane = 0; lane < targets.Length; lane++)
@@ -265,6 +273,7 @@ internal sealed class DanceLanes : OfficeMenuUI
 }
 
 // Draw the direction explicitly because the office UI font has no arrow glyphs.
+[RequireComponent(typeof(CanvasRenderer))]
 internal sealed class DanceArrow : MaskableGraphic
 {
     protected override void OnPopulateMesh(VertexHelper mesh)

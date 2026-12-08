@@ -36,7 +36,7 @@ public class GameController : MonoBehaviour
     [SerializeField] private RoundTwoObstacles roundTwoObstacles;
 
     public const int MinimumPlayers = 2;
-    public const int CaptureLimit = 5;
+    public const int CaptureLimit = 8;
     [SerializeField] private RuntimeAnimatorController bossCarryController;
     [SerializeField] private RuntimeAnimatorController flailingController;
 
@@ -119,6 +119,9 @@ public class GameController : MonoBehaviour
     private System.Random finalRoundRandom;
     private readonly bool[] previouslyVisible = new bool[MaxPlayers];
     private int randomSpeed;
+    private int BossSpeedReduction => activePlayers.Count >= 3 ? 1 : 0;
+    private int RandomSpeedMinimum => BossSpeedReduction == 0 ? MinRandomSpeed : 2;
+    private int RandomSpeedMaximum => MaxRandomSpeed - BossSpeedReduction;
     private double nextRandomSpeedTime;
     private double sightBurstEndsAt;
 
@@ -253,7 +256,8 @@ public class GameController : MonoBehaviour
             activeSlotIndices.Add(i);
         }
 
-        if (!boss.Initialize(grid, activePlayers.ToArray(), seed, boss.BaseSpeed))
+        float startingSpeed = Mathf.Max(0.01f, boss.BaseSpeed - BossSpeedReduction);
+        if (!boss.Initialize(grid, activePlayers.ToArray(), seed, startingSpeed))
         {
             ShowError("Check the boss's Start Cell and speed.");
             return false;
@@ -350,7 +354,7 @@ public class GameController : MonoBehaviour
 
         if (IsRoundActive && Keyboard.current?.escapeKey.wasPressedThisFrame == true)
         {
-            if (!paused || !ui.BackFromPauseGameSelect()) SetPaused(!paused);
+            SetPaused(!paused);
             return;
         }
 
@@ -445,7 +449,7 @@ public class GameController : MonoBehaviour
         {
             double boostedTime = Math.Min(movingTime, sightBurstEndsAt - roundElapsed - stunned);
             // Integrate the burst and regular speeds if the burst expires within this frame.
-            float speed = Mathf.Lerp(boss.CurrentSpeed, SightBurstSpeed, (float)(boostedTime / movingTime));
+            float speed = Mathf.Lerp(boss.CurrentSpeed, SightBurstSpeed - BossSpeedReduction, (float)(boostedTime / movingTime));
             boss.Tick((float)movingTime, speed);
         }
         else
@@ -564,12 +568,13 @@ public class GameController : MonoBehaviour
 
     private void CheckRandomSpeedChange()
     {
-        const int speedCount = MaxRandomSpeed - MinRandomSpeed + 1;
+        int minimum = RandomSpeedMinimum;
+        int speedCount = RandomSpeedMaximum - minimum + 1;
         while (roundElapsed >= nextRandomSpeedTime)
         {
             // Pick a different speed even if a sight burst is currently active.
             int offset = finalRoundRandom.Next(1, speedCount);
-            randomSpeed = MinRandomSpeed + (randomSpeed - MinRandomSpeed + offset) % speedCount;
+            randomSpeed = minimum + (randomSpeed - minimum + offset) % speedCount;
             boss.SetSpeed(randomSpeed);
             nextRandomSpeedTime += RandomSpeedInterval;
         }
@@ -604,7 +609,7 @@ public class GameController : MonoBehaviour
             {
                 seed = unchecked(currentSeed * 41 + 29);
                 finalRoundRandom = new System.Random(seed);
-                randomSpeed = finalRoundRandom.Next(MinRandomSpeed, MaxRandomSpeed + 1);
+                randomSpeed = finalRoundRandom.Next(RandomSpeedMinimum, RandomSpeedMaximum + 1);
                 startingSpeed = randomSpeed;
                 nextRandomSpeedTime = RandomSpeedInterval;
                 sightBurstEndsAt = 0;
@@ -743,6 +748,12 @@ public class GameController : MonoBehaviour
     {
         if (paused)
             ReturnToIntro(PlayerSelectionSession.IntroScreen.MainMenu);
+    }
+
+    internal void ShowGameSelect()
+    {
+        if (paused)
+            ReturnToIntro(PlayerSelectionSession.IntroScreen.GameSelect);
     }
 
     private void ReturnToIntro(PlayerSelectionSession.IntroScreen screen)

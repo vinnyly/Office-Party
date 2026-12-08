@@ -45,17 +45,17 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         Sprite controllerButton = CreateRoundedRectSprite(48, 23.5f);
 
         RectTransform shot = AddInstructionTile(Region("Aiming", panel, 0.055f, 0.24f, 0.335f, 0.79f),
-            "Hold to aim, let go to shoot!");
+            "Hold to aim, let go to shoot! Score the most to win!");
         AddTimingDemo(shot);
         AddKeyRow(shot, "W", "↑", "Y", controllerButton, OfficeUITheme.Amber);
 
         RectTransform bait = AddInstructionTile(Region("Baiting", panel, 0.36f, 0.24f, 0.64f, 0.79f),
-            "Bait your friends!!");
+            "Stun your friend!");
         AddPicture(Region("Boogie Bomb Preview", bait, 0.18f, 0.39f, 0.82f, 0.95f), "BoogieBomb");
         AddKeyRow(bait, "S", "↓", "A", controllerButton, new Color32(106, 228, 138, 255));
 
         RectTransform boss = AddInstructionTile(Region("Boss Peek", panel, 0.665f, 0.24f, 0.945f, 0.79f),
-            "Don't get caught throwing.");
+            "When the boss PEEKS,\n DO NOT throw.");
         AddPicture(Region("Boss Peek Preview", boss, 0f, 0f, 1f, 1f), "PaperTossBossPeek");
 
         AddStartButton(startMatch);
@@ -63,11 +63,45 @@ internal sealed class MinigameInstructions : OfficeMenuUI
 
     internal void ShowDance(RectTransform root, Action startMatch, Action<float> exitProgress)
     {
-        BuildPanel(root, "Dance Battle");
-        TMP_Text hint = AddText("Instructions", panel,
-            "Press your key when the falling note lines up with its outline.", 30f);
-        SetRegion(hint.rectTransform, 0.12f, 0.34f, 0.88f, 0.68f);
+        BuildPanel(root, "Dance Break");
+
+        RectTransform timing = AddInstructionTile(Region("Note Timing", panel, 0.055f, 0.24f, 0.335f, 0.79f),
+            "Press keys at the right time!");
+        AddDanceTimingDemo(timing);
+
+        RectTransform score = AddInstructionTile(Region("Score", panel, 0.36f, 0.24f, 0.64f, 0.79f),
+            "Score the most to win!");
+        AddPicture(Region("Score Preview", score, 0.05f, 0.05f, 0.95f, 0.95f), "Instruction - Score");
+
+        RectTransform streak = AddInstructionTile(Region("Streak", panel, 0.665f, 0.24f, 0.945f, 0.79f),
+            "Streak to score more!");
+        AddPicture(Region("Streak Preview", streak, 0.05f, 0.05f, 0.95f, 0.95f), "Instruction - Streak");
+
         AddStartButton(startMatch, "Play", exitProgress);
+    }
+
+    private void AddDanceTimingDemo(RectTransform tile)
+    {
+        Sprite targetOutline = CreateRoundedRectSprite(48, 9f, 4f);
+        Sprite noteFill = CreateRoundedRectSprite(48, 9f);
+        float[] noteHeights = { 0.59f, 0.81f, 0.43f, 0.69f };
+        for (int lane = 0; lane < noteHeights.Length; lane++)
+        {
+            (string key, Color32 color) = DanceLanes.KeyboardNote(lane);
+            float x = 0.2f + lane * 0.2f;
+            RectTransform target = Region(key + " Target", tile, x - 0.075f, 0.10f, x + 0.075f, 0.30f);
+            AddShape(target, Color.white, targetOutline);
+            TMP_Text targetLabel = AddText("Key Label", target, key, 24f);
+            SetRegion(targetLabel.rectTransform, 0f, 0f, 1f, 1f);
+            targetLabel.fontStyle = FontStyles.Bold;
+
+            float y = noteHeights[lane];
+            RectTransform note = Region(key + " Note", tile, x - 0.06f, y - 0.08f, x + 0.06f, y + 0.08f);
+            AddShape(note, color, noteFill);
+            TMP_Text noteLabel = AddText("Key Label", note, key, 19f);
+            SetRegion(noteLabel.rectTransform, 0f, 0f, 1f, 1f);
+            noteLabel.color = Color.black;
+        }
     }
 
     private void BuildPanel(RectTransform root, string heading)
