@@ -1,0 +1,253 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bbc561ab6ea9471ba099f37010a55976, type: 3}
+  m_Name: Dance Animations
+  m_EditorClassIdentifier: Assembly-CSharp::DanceAnimations
+  danceClips:
+  - {fileID: -203655887218126122, guid: a505161a6c1c11345a8360a7b2bcb69b, type: 3}
+  - {fileID: -203655887218126122, guid: ee143f73550c50a4b83998917d8a847d, type: 3}
+  - {fileID: -203655887218126122, guid: 6284e8035131e1e458d60475e0f6de8d, type: 3}
+  - {fileID: -203655887218126122, guid: 04856d9d1cb9a89448ae2f25993e8fdf, type: 3}
+  - {fileID: -203655887218126122, guid: b92309f633aa9de47997f322b2a067af, type: 3}
+  - {fileID: -203655887218126122, guid: eee2e30d49d3fb2428ba60e86793c738, type: 3}
+  - {fileID: -203655887218126122, guid: 3ed53678c29bd094199810e0f9f15971, type: 3}
+  - {fileID: -203655887218126122, guid: d0bf6d4cd3bfb19458bbe3840fab3c80, type: 3}
+  superDanceClips:
+  - {fileID: -203655887218126122, guid: 70a1af730787e824496950f002bd9d67, type: 3}
+  - {fileID: -203655887218126122, guid: 9d778d4cefd734d4b89128f2ed5d43f1, type: 3}
+  - {fileID: -203655887218126122, guid: fb509133565e4b34a9832bf44ba9ce94, type: 3}
+  - {fileID: -203655887218126122, guid: de17b57a17d8ec743bc631a31dd69e5f, type: 3}
+  spectators:
+  - characterName: npc
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.741071
+    speed: 1.020000
+  - characterName: npc (1)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.544643
+    speed: 0.900000
+  - characterName: npc (2)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.080357
+    speed: 1.030909
+  - characterName: npc (3)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.866071
+    speed: 1.067273
+  - characterName: npc (4)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.687500
+    speed: 1.081818
+  - characterName: npc (5)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.312500
+    speed: 0.907273
+  - characterName: npc (6)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.008929
+    speed: 1.056364
+  - characterName: npc (7)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.526786
+    speed: 1.060000
+  - characterName: npc (8)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.473214
+    speed: 0.903636
+  - characterName: npc (9)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.794643
+    speed: 0.943636
+  - characterName: npc (10)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.508929
+    speed: 0.972727
+  - characterName: npc (11)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.973214
+    speed: 0.914545
+  - characterName: npc (12)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.223214
+    speed: 0.950909
+  - characterName: npc (13)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.937500
+    speed: 0.936364
+  - characterName: npc (14)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.776786
+    speed: 0.987273
+  - characterName: npc (15)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.294643
+    speed: 1.038182
+  - characterName: npc (16)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.205357
+    speed: 0.932727
+  - characterName: npc (17)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.562500
+    speed: 1.052727
+  - characterName: npc (18)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.330357
+    speed: 0.976364
+  - characterName: npc (19)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.133929
+    speed: 0.918182
+  - characterName: npc (20)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.419643
+    speed: 0.994545
+  - characterName: npc (21)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.491071
+    speed: 0.998182
+  - characterName: npc (22)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.883929
+    speed: 1.078182
+  - characterName: npc (23)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.616071
+    speed: 1.074545
+  - characterName: npc (24)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.580357
+    speed: 0.980000
+  - characterName: npc (25)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.348214
+    speed: 1.100000
+  - characterName: npc (26)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.401786
+    speed: 0.925455
+  - characterName: npc (27)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.098214
+    speed: 0.965455
+  - characterName: npc (28)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.258929
+    speed: 0.969091
+  - characterName: npc (29)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.455357
+    speed: 1.063636
+  - characterName: npc (30)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.383929
+    speed: 0.990909
+  - characterName: npc (31)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.633929
+    speed: 1.092727
+  - characterName: npc (32)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.187500
+    speed: 1.041818
+  - characterName: npc (33)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.901786
+    speed: 1.085455
+  - characterName: npc (34)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.241071
+    speed: 0.910909
+  - characterName: npc (35)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.812500
+    speed: 1.049091
+  - characterName: npc (36)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.026786
+    speed: 1.012727
+  - characterName: npc (37)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.991071
+    speed: 0.947273
+  - characterName: npc (38)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.651786
+    speed: 0.940000
+  - characterName: npc (39)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.276786
+    speed: 1.034545
+  - characterName: npc (40)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.830357
+    speed: 1.045455
+  - characterName: npc (41)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.366071
+    speed: 0.983636
+  - characterName: npc (42)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.151786
+    speed: 1.023636
+  - characterName: npc (43)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.955357
+    speed: 1.016364
+  - characterName: npc (44)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.116071
+    speed: 0.929091
+  - characterName: npc (45)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.723214
+    speed: 1.009091
+  - characterName: npc (46)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.669643
+    speed: 1.001818
+  - characterName: npc (47)
+    cheer: {fileID: -203655887218126122, guid: e08d12b40fbb7574eb2edaacd78ee1c3, type: 3}
+    cycleOffset: 0.598214
+    speed: 0.921818
+  - characterName: npc (48)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.062500
+    speed: 1.005455
+  - characterName: npc (49)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.919643
+    speed: 0.958182
+  - characterName: npc (50)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.758929
+    speed: 1.089091
+  - characterName: npc (51)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.848214
+    speed: 1.070909
+  - characterName: npc (52)
+    cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}
+    cycleOffset: 0.169643
+    speed: 0.961818
+  - characterName: npc (53)
+    cheer: {fileID: -203655887218126122, guid: 9e997fb5d7755d349b74d711eca683bd, type: 3}
+    cycleOffset: 0.044643
+    speed: 0.954545
+  - characterName: npc (54)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.437500
+    speed: 1.096364
+  - characterName: npc (55)
+    cheer: {fileID: -203655887218126122, guid: b985a86e42765e74290568e7c42bd1f8, type: 3}
+    cycleOffset: 0.705357
+    speed: 1.027273

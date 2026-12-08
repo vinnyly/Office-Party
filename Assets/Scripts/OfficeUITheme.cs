@@ -59,6 +59,7 @@ internal static class OfficeUITheme
 
     internal static void StyleButton(Button button)
     {
+        OfficeSounds.AddButtonClick(button);
         ColorBlock colors = button.colors;
         colors.normalColor = Color.white;
         colors.highlightedColor = Color.white;

@@ -66,6 +66,8 @@ public class PlayerMovement : MonoBehaviour
 
     private Vector2Int OccupiedCell => isMoving ? destinationCell : currentCell;
     public Vector3 Position => grid != null ? basePosition : transform.position;
+    internal bool OccupiesCell(Vector2Int cell) =>
+        !IsCaptured && (cell == currentCell || (isMoving && cell == destinationCell));
 
     private void OnEnable() => Active.Add(this);
     private void OnDisable() => Active.Remove(this);
@@ -133,7 +135,7 @@ public class PlayerMovement : MonoBehaviour
 
     private bool TryClearRescueCell(Vector2Int cell, Vector2Int direction)
     {
-        if (!grid.IsWalkable(cell))
+        if (!grid.IsWalkableForPlayer(cell))
             return false;
         PlayerMovement occupant = OccupantAt(cell);
         if (occupant == null)
@@ -303,7 +305,8 @@ public class PlayerMovement : MonoBehaviour
 
         if (shakeTimer > 0f)
         {
-            shakeTimer = Mathf.Max(0f, shakeTimer - deltaTime);
+            // Keep the impact visible even if the frame that detects it runs long.
+            shakeTimer = Mathf.Max(0f, shakeTimer - Mathf.Min(deltaTime, ShakeDuration * 0.2f));
             float t = 1f - shakeTimer / ShakeDuration;
             float wave = Mathf.Sin(t * Mathf.PI * 4f) * (1f - t) * ShakeAmount * grid.cellSize;
             transform.position = basePosition + new Vector3(shakeDir.x, 0f, shakeDir.y) * wave;
@@ -324,7 +327,8 @@ public class PlayerMovement : MonoBehaviour
             if (TryBeginMove(direction))
                 return true;
 
-            TriggerShake(direction, true);
+            if (TriggerShake(direction, true))
+                return false;
         }
 
         if (controlMode == PlayerControlMode.RemoteGamepad &&
@@ -377,7 +381,7 @@ public class PlayerMovement : MonoBehaviour
         return true;
     }
 
-    private bool CanEnter(Vector2Int cell) => grid.IsWalkable(cell) && OccupantAt(cell) == null;
+    private bool CanEnter(Vector2Int cell) => grid.IsWalkableForPlayer(cell) && OccupantAt(cell) == null;
 
     private PlayerMovement OccupantAt(Vector2Int cell)
     {
@@ -390,14 +394,26 @@ public class PlayerMovement : MonoBehaviour
         return null;
     }
 
-    private void TriggerShake(Vector2Int dir, bool restart)
+    private bool TriggerShake(Vector2Int dir, bool restart)
     {
         if (dir == Vector2Int.zero || (!restart && shakeTimer > 0f))
-            return;
+            return false;
 
         shakeDir = dir;
         shakeTimer = ShakeDuration;
         holdDelayTimer = holdStepDelay;
+
+        Vector2Int next = currentCell + dir;
+        if (next == blockedBossCell)
+            return false;
+
+        bool hitObstacle = grid.TryBumpObstacle(next, dir);
+        if (hitObstacle)
+            OfficeSounds.PlayObstacleBump();
+        else if (!grid.IsWalkable(next) || OccupantAt(next) != null)
+            OfficeSounds.PlayWallBump();
+
+        return hitObstacle;
     }
 
     private bool TryReverseMidStep(Vector2Int desiredDirection)

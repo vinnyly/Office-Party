@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -28,14 +29,27 @@ public sealed class SceneLoadTransition : OfficeMenuUI
         if (load == null) return false;
         load.allowSceneActivation = false;
 
+        StartTransition(load, outgoingMusic, fadeSeconds, null, null);
+        return true;
+    }
+
+    internal static void PlayInScene(Action covered, Action revealed, AudioSource outgoingMusic)
+    {
+        if (!IsActive)
+            StartTransition(null, outgoingMusic, DropSeconds + BounceSeconds, covered, revealed);
+    }
+
+    private static void StartTransition(AsyncOperation load, AudioSource outgoingMusic, float fadeSeconds,
+        Action covered, Action revealed)
+    {
         var root = new GameObject("Scene Loading Screen", typeof(RectTransform), typeof(Canvas),
             typeof(CanvasScaler), typeof(GraphicRaycaster), typeof(Image));
-        DontDestroyOnLoad(root);
+        if (load != null)
+            DontDestroyOnLoad(root);
         active = root.AddComponent<SceneLoadTransition>();
         active.BuildScreen();
         EventSystem.current?.SetSelectedGameObject(null);
-        active.StartCoroutine(active.RevealWhenLoaded(load, outgoingMusic, fadeSeconds));
-        return true;
+        active.StartCoroutine(active.RevealWhenLoaded(load, outgoingMusic, fadeSeconds, covered, revealed));
     }
 
     private void BuildScreen()
@@ -126,13 +140,14 @@ public sealed class SceneLoadTransition : OfficeMenuUI
         SetPanelHeight(EntryOffset(elapsed) + cornerLift);
     }
 
-    private IEnumerator RevealWhenLoaded(AsyncOperation load, AudioSource music, float fadeSeconds)
+    private IEnumerator RevealWhenLoaded(AsyncOperation load, AudioSource music, float fadeSeconds,
+        Action covered, Action revealed)
     {
         float fade = music != null && music.isPlaying ? Mathf.Max(0f, fadeSeconds) : 0f;
         float volume = music != null ? music.volume : 0f;
         float elapsed = 0f;
         float animationTime = 0f;
-        while (animationTime < DropSeconds + BounceSeconds || elapsed < fade || load.progress < 0.9f)
+        while (animationTime < DropSeconds + BounceSeconds || elapsed < fade || (load != null && load.progress < 0.9f))
         {
             yield return null;
             elapsed += Time.unscaledDeltaTime;
@@ -147,8 +162,13 @@ public sealed class SceneLoadTransition : OfficeMenuUI
         }
 
         if (music != null) music.Stop();
-        load.allowSceneActivation = true;
-        yield return load;
+        if (load != null)
+        {
+            load.allowSceneActivation = true;
+            yield return load;
+        }
+        else
+            covered?.Invoke();
         // Let the destination run Start and draw behind the settled panel before revealing it.
         yield return null;
 
@@ -161,5 +181,6 @@ public sealed class SceneLoadTransition : OfficeMenuUI
             SetPanelHeight(-fall * fall);
         }
         Destroy(gameObject);
+        revealed?.Invoke();
     }
 }

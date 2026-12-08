@@ -1,0 +1,18 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 698301ebc4554320aeae2be447e01d96, type: 3}
+  m_Name: Paper Toss Results
+  m_EditorClassIdentifier: Assembly-CSharp::PaperTossResultsAssets
+  breakdance: {fileID: -203655887218126122, guid: d6c9168c90735a244896d999943bed38, type: 3}
+  sad: {fileID: -203655887218126122, guid: 0004ecf16359bda4d9744fa896fe55d8, type: 3}
+  cheer: {fileID: 8300000, guid: adfe64f28b1c1194fa1f2611d2d584f5, type: 3}
+  music: {fileID: 8300000, guid: 42dfa655c4300534587cc240bb13bd9f, type: 3}

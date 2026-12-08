@@ -41,17 +41,21 @@ public static class PlayerSelectionSession
     {
         Cutscene,
         PlayerSelect,
-        MainMenu
+        MainMenu,
+        GameSelect
     }
 
+    private const string IntroSceneName = "Intro Cutscene Outside";
     private static PlayerSlotState[] confirmed;
     private static IntroScreen requestedScreen;
+    private static string requestedReturnScene;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void Reset()
     {
         confirmed = null;
         requestedScreen = IntroScreen.Cutscene;
+        requestedReturnScene = null;
     }
 
     public static void Save(PlayerSlotState[] slots)
@@ -71,14 +75,17 @@ public static class PlayerSelectionSession
     public static void OpenInIntro(IntroScreen screen)
     {
         requestedScreen = screen;
-        SceneManager.LoadSceneAsync("Intro Cutscene Outside");
+        string currentScene = SceneManager.GetActiveScene().name;
+        requestedReturnScene = screen == IntroScreen.PlayerSelect && currentScene != IntroSceneName ? currentScene : null;
+        SceneManager.LoadSceneAsync(IntroSceneName);
     }
 
-    public static IntroScreen TakeRequestedScreen()
+    public static (IntroScreen screen, string returnScene) TakeIntroRequest()
     {
-        IntroScreen screen = requestedScreen;
+        var request = (requestedScreen, requestedReturnScene);
         requestedScreen = IntroScreen.Cutscene;
-        return screen;
+        requestedReturnScene = null;
+        return request;
     }
 }
 

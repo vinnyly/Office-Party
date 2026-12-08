@@ -1,9 +1,11 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 public class BoardGrid : MonoBehaviour
 {
     public const int Size = 9;
     private const int Center = Size / 2;
+    private readonly Dictionary<Vector2Int, BreakableObstacle> obstacles = new Dictionary<Vector2Int, BreakableObstacle>();
 
     [Min(0.01f)]
     public float cellSize = 1f;
@@ -19,6 +21,32 @@ public class BoardGrid : MonoBehaviour
 
         return cell.x == 0 || cell.x == Center || cell.x == Size - 1 ||
                cell.y == 0 || cell.y == Center || cell.y == Size - 1;
+    }
+
+    internal bool IsWalkableForPlayer(Vector2Int cell) => IsWalkable(cell) && !obstacles.ContainsKey(cell);
+
+    internal bool TryPlaceObstacle(Vector2Int cell, BreakableObstacle obstacle)
+    {
+        if (!IsWalkableForPlayer(cell))
+            return false;
+
+        obstacles.Add(cell, obstacle);
+        return true;
+    }
+
+    internal void RemoveObstacle(Vector2Int cell, BreakableObstacle obstacle)
+    {
+        if (obstacles.TryGetValue(cell, out BreakableObstacle current) && current == obstacle)
+            obstacles.Remove(cell);
+    }
+
+    internal bool TryBumpObstacle(Vector2Int cell, Vector2Int direction)
+    {
+        if (!obstacles.TryGetValue(cell, out BreakableObstacle obstacle))
+            return false;
+
+        obstacle.Bump(direction);
+        return true;
     }
 
     // Converts a cell to a floor position using this object's position as the board center.

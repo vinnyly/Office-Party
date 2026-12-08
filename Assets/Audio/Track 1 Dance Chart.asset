@@ -1,0 +1,490 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4d8c287817d54b5fbe0d64c59b1508e2, type: 3}
+  m_Name: Track 1 Dance Chart
+  m_EditorClassIdentifier: Assembly-CSharp::DanceTrack
+  clip: {fileID: 8300000, guid: d538bdef46dd1c640aed3d13ee4cc476, type: 3}
+  volume: 0.5
+  beatOffsetMs: -100
+  firstBeat: 17
+  stepsPerBeat: 2
+  approachBeats: 5
+  fadeStart: 79
+  lastBar: 37
+  pattern: L.D.U.R. U.L.R.D. L.DU.R.U D.R.LU.R
+  edits:
+  - step: 2
+    lane: -1
+  - step: 4
+    lane: -1
+  - step: 6
+    lane: -1
+  - step: 8
+    lane: 0
+  - step: 10
+    lane: -1
+  - step: 11
+    lane: 1
+  - step: 16
+    lane: 2
+  - step: 18
+    lane: -1
+  - step: 19
+    lane: -1
+  - step: 21
+    lane: -1
+  - step: 23
+    lane: -1
+  - step: 14
+    lane: -1
+  - step: 12
+    lane: -1
+  - step: 24
+    lane: 3
+  - step: 28
+    lane: -1
+  - step: 34
+    lane: -1
+  - step: 36
+    lane: -1
+  - step: 38
+    lane: -1
+  - step: 44
+    lane: -1
+  - step: 26
+    lane: -1
+  - step: 40
+    lane: -1
+  - step: 41
+    lane: 1
+  - step: 42
+    lane: 1
+  - step: 39
+    lane: 1
+  - step: 31
+    lane: 0
+  - step: 30
+    lane: 0
+  - step: 29
+    lane: 0
+  - step: 51
+    lane: -1
+  - step: 53
+    lane: -1
+  - step: 68
+    lane: -1
+  - step: 70
+    lane: -1
+  - step: 46
+    lane: 3
+  - step: 48
+    lane: 2
+  - step: 50
+    lane: 3
+  - step: 52
+    lane: 2
+  - step: 61
+    lane: 1
+  - step: 62
+    lane: 1
+  - step: 63
+    lane: 1
+  - step: 66
+    lane: -1
+  - step: 55
+    lane: -1
+  - step: 56
+    lane: 0
+  - step: 58
+    lane: 1
+  - step: 64
+    lane: 1
+  - step: 71
+    lane: 2
+  - step: 73
+    lane: 2
+  - step: 72
+    lane: -1
+  - step: 74
+    lane: 2
+  - step: 85
+    lane: -1
+  - step: 92
+    lane: -1
+  - step: 93
+    lane: -1
+  - step: 95
+    lane: -1
+  - step: 98
+    lane: -1
+  - step: 100
+    lane: -1
+  - step: 102
+    lane: -1
+  - step: 104
+    lane: -1
+  - step: 106
+    lane: -1
+  - step: 108
+    lane: -1
+  - step: 110
+    lane: -1
+  - step: 136
+    lane: -1
+  - step: 138
+    lane: -1
+  - step: 140
+    lane: -1
+  - step: 152
+    lane: -1
+  - step: 156
+    lane: -1
+  - step: 154
+    lane: -1
+  - step: 157
+    lane: -1
+  - step: 159
+    lane: -1
+  - step: 162
+    lane: -1
+  - step: 164
+    lane: -1
+  - step: 166
+    lane: -1
+  - step: 172
+    lane: -1
+  - step: 178
+    lane: -1
+  - step: 179
+    lane: -1
+  - step: 181
+    lane: -1
+  - step: 183
+    lane: -1
+  - step: 188
+    lane: -1
+  - step: 186
+    lane: -1
+  - step: 189
+    lane: -1
+  - step: 191
+    lane: -1
+  - step: 194
+    lane: -1
+  - step: 196
+    lane: -1
+  - step: 198
+    lane: -1
+  - step: 76
+    lane: -1
+  - step: 80
+    lane: 1
+  - step: 78
+    lane: -1
+  - step: 82
+    lane: 0
+  - step: 83
+    lane: 0
+  - step: 87
+    lane: -1
+  - step: 88
+    lane: 3
+  - step: 90
+    lane: 2
+  - step: 91
+    lane: 2
+  - step: 94
+    lane: 1
+  - step: 111
+    lane: 3
+  - step: 112
+    lane: 2
+  - step: 115
+    lane: -1
+  - step: 113
+    lane: 2
+  - step: 119
+    lane: -1
+  - step: 116
+    lane: 0
+  - step: 117
+    lane: 0
+  - step: 125
+    lane: -1
+  - step: 124
+    lane: -1
+  - step: 122
+    lane: -1
+  - step: 120
+    lane: -1
+  - step: 148
+    lane: 0
+  - step: 127
+    lane: -1
+  - step: 128
+    lane: 3
+  - step: 134
+    lane: 1
+  - step: 133
+    lane: 1
+  - step: 130
+    lane: -1
+  - step: 131
+    lane: 2
+  - step: 132
+    lane: -1
+  - step: 151
+    lane: -1
+  - step: 142
+    lane: -1
+  - step: 144
+    lane: 2
+  - step: 149
+    lane: 0
+  - step: 147
+    lane: 1
+  - step: 146
+    lane: -1
+  - step: 168
+    lane: 0
+  - step: 170
+    lane: -1
+  - step: 171
+    lane: 1
+  - step: 174
+    lane: -1
+  - step: 184
+    lane: 0
+  - step: 192
+    lane: 3
+  - step: 200
+    lane: 3
+  - step: 204
+    lane: -1
+  - step: 202
+    lane: -1
+  - step: 206
+    lane: -1
+  - step: 208
+    lane: 3
+  - step: 210
+    lane: -1
+  - step: 211
+    lane: -1
+  - step: 213
+    lane: -1
+  - step: 215
+    lane: -1
+  - step: 203
+    lane: 2
+  - step: 216
+    lane: 3
+  - step: 218
+    lane: -1
+  - step: 221
+    lane: -1
+  - step: 220
+    lane: -1
+  - step: 223
+    lane: -1
+  - step: 227
+    lane: 2
+  - step: 230
+    lane: -1
+  - step: 238
+    lane: -1
+  - step: 228
+    lane: 3
+  - step: 242
+    lane: -1
+  - step: 243
+    lane: -1
+  - step: 245
+    lane: -1
+  - step: 255
+    lane: -1
+  - step: 262
+    lane: -1
+  - step: 270
+    lane: -1
+  - step: 231
+    lane: 2
+  - step: 232
+    lane: 1
+  - step: 234
+    lane: 2
+  - step: 236
+    lane: -1
+  - step: 235
+    lane: 3
+  - step: 237
+    lane: 2
+  - step: 240
+    lane: 3
+  - step: 247
+    lane: 1
+  - step: 248
+    lane: 0
+  - step: 249
+    lane: 2
+  - step: 250
+    lane: -1
+  - step: 251
+    lane: 1
+  - step: 253
+    lane: 1
+  - step: 259
+    lane: 2
+  - step: 260
+    lane: 3
+  - step: 263
+    lane: 2
+  - step: 264
+    lane: 1
+  - step: 266
+    lane: 2
+  - step: 267
+    lane: 3
+  - step: 268
+    lane: -1
+  - step: 269
+    lane: 2
+  - step: 272
+    lane: 3
+  - step: 274
+    lane: -1
+  - step: 275
+    lane: -1
+  - step: 277
+    lane: -1
+  - step: 284
+    lane: -1
+  - step: 287
+    lane: -1
+  - step: 285
+    lane: -1
+  - step: 292
+    lane: -1
+  - step: 290
+    lane: -1
+  - step: 294
+    lane: -1
+  - step: 296
+    lane: -1
+  - step: 298
+    lane: -1
+  - step: 302
+    lane: -1
+  - step: 300
+    lane: -1
+  - step: 304
+    lane: -1
+  - step: 306
+    lane: -1
+  - step: 307
+    lane: -1
+  - step: 309
+    lane: -1
+  - step: 311
+    lane: -1
+  - step: 312
+    lane: -1
+  - step: 316
+    lane: -1
+  - step: 314
+    lane: -1
+  - step: 317
+    lane: -1
+  - step: 319
+    lane: -1
+  - step: 320
+    lane: -1
+  - step: 322
+    lane: -1
+  - step: 324
+    lane: -1
+  - step: 326
+    lane: -1
+  - step: 328
+    lane: -1
+  - step: 330
+    lane: -1
+  - step: 332
+    lane: -1
+  - step: 334
+    lane: -1
+  - step: 336
+    lane: -1
+  - step: 338
+    lane: -1
+  - step: 339
+    lane: -1
+  - step: 341
+    lane: -1
+  - step: 343
+    lane: -1
+  - step: 816
+    lane: 1
+  - step: 817
+    lane: 0
+  - step: 815
+    lane: 2
+  - step: 814
+    lane: 3
+  - step: 813
+    lane: 2
+  - step: 812
+    lane: 1
+  - step: 811
+    lane: 0
+  - step: 810
+    lane: 1
+  - step: 809
+    lane: 2
+  - step: 808
+    lane: 3
+  - step: 807
+    lane: 2
+  - step: 806
+    lane: 1
+  - step: 805
+    lane: 0
+  - step: 804
+    lane: 1
+  - step: 803
+    lane: 2
+  - step: 802
+    lane: 3
+  - step: 801
+    lane: 2
+  - step: 800
+    lane: 1
+  - step: 799
+    lane: 0
+  - step: 797
+    lane: -1
+  - step: 796
+    lane: -1
+  - step: 794
+    lane: -1
+  - step: 792
+    lane: -1
+  - step: 252
+    lane: -1
+  - step: 279
+    lane: 1
+  - step: 280
+    lane: 0
+  - step: 281
+    lane: 2
+  - step: 282
+    lane: -1
