@@ -61,7 +61,7 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         AddStartButton(startMatch);
     }
 
-    internal void ShowDance(RectTransform root, Action startMatch, Action<float> exitProgress)
+    internal void ShowDance(RectTransform root, Action startMatch, Action<float> exitProgress, Material feverRainbow)
     {
         BuildPanel(root, "Dance Break");
 
@@ -70,14 +70,51 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         AddDanceTimingDemo(timing);
 
         RectTransform score = AddInstructionTile(Region("Score", panel, 0.36f, 0.24f, 0.64f, 0.79f),
-            "Score the most to win!");
-        AddPicture(Region("Score Preview", score, 0.05f, 0.05f, 0.95f, 0.95f), "Instruction - Score");
+            "Score the most to win!\nStreak to score more!");
+        AddPicture(Region("Score Preview", score, 0.06f, 0.70f, 0.94f, 0.97f), "Instruction - Score");
+        AddPicture(Region("Streak Preview", score, 0.05f, 0.03f, 0.95f, 0.69f), "Instruction - Streak", 1.2f);
 
-        RectTransform streak = AddInstructionTile(Region("Streak", panel, 0.665f, 0.24f, 0.945f, 0.79f),
-            "Streak to score more!");
-        AddPicture(Region("Streak Preview", streak, 0.05f, 0.05f, 0.95f, 0.95f), "Instruction - Streak");
+        RectTransform fever = AddInstructionTile(Region("Fever", panel, 0.665f, 0.24f, 0.945f, 0.79f),
+            "While streaking, enter FEVER mode and stun your friend!", wrapCaption: true);
+        AddDanceFeverDemo(fever, feverRainbow);
 
         AddStartButton(startMatch, "Play", exitProgress);
+    }
+
+    private void AddDanceFeverDemo(RectTransform tile, Material rainbow)
+    {
+        Sprite keyFill = CreateRoundedRectSprite(48, 9f);
+        Sprite keyOutline = CreateRoundedRectSprite(48, 9f, 4f);
+        RectTransform note = Region("Rainbow Fever Key", tile, 0.38f, 0.61f, 0.62f, 0.93f);
+        AddShape(note, OfficeUITheme.Amber, keyFill);
+        Image noteImage = note.GetComponent<Image>();
+        noteImage.material = rainbow;
+        noteImage.preserveAspect = true;
+        TMP_Text noteLabel = AddText("Fever Key Label", note, DanceLanes.KeyboardNote(2).key, 29f);
+        SetRegion(noteLabel.rectTransform, 0f, 0f, 1f, 1f);
+        noteLabel.fontStyle = FontStyles.Bold;
+        noteLabel.color = Color.black;
+
+        AddFeverArrow(tile, "Left", 0.18f, 0.36f, 180f, keyOutline);
+        AddFeverArrow(tile, "Right", 0.32f, 0.36f, 0f, keyOutline);
+        AddFeverArrow(tile, "Up", 0.18f, 0.13f, 90f, keyOutline);
+        TMP_Text select = AddText("Select", tile, "Select", 19f);
+        SetRegion(select.rectTransform, 0.44f, 0.36f, 0.9f, 0.53f);
+        select.alignment = TextAlignmentOptions.MidlineLeft;
+        TMP_Text doDirty = AddText("Do Dirty", tile, "Do Dirty", 19f);
+        SetRegion(doDirty.rectTransform, 0.44f, 0.13f, 0.9f, 0.30f);
+        doDirty.alignment = TextAlignmentOptions.MidlineLeft;
+    }
+
+    private void AddFeverArrow(RectTransform tile, string name, float x, float y, float degrees, Sprite outline)
+    {
+        RectTransform key = Region(name + " Key", tile, x - 0.06f, y, x + 0.06f, y + 0.17f);
+        AddShape(key, Color.white, outline);
+        RectTransform glyph = Region(name + " Arrow", key, 0.25f, 0.25f, 0.75f, 0.75f);
+        glyph.localRotation = Quaternion.Euler(0f, 0f, degrees);
+        var arrow = glyph.gameObject.AddComponent<DanceArrow>();
+        arrow.color = Color.white;
+        arrow.raycastTarget = false;
     }
 
     private void AddDanceTimingDemo(RectTransform tile)
@@ -170,7 +207,7 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         label.color = new Color32(25, 25, 25, 255);
     }
 
-    private static void AddPicture(RectTransform region, string resource)
+    private static void AddPicture(RectTransform region, string resource, float zoom = 1f)
     {
         Texture2D texture = Resources.Load<Texture2D>(resource);
         if (texture == null)
@@ -182,6 +219,12 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         aspect.aspectRatio = (float)texture.width / texture.height;
         RawImage image = picture.gameObject.AddComponent<RawImage>();
         image.texture = texture;
+        if (zoom > 1f)
+        {
+            float size = 1f / zoom;
+            float inset = (1f - size) * 0.5f;
+            image.uvRect = new Rect(inset, inset, size, size);
+        }
         image.raycastTarget = false;
     }
 
@@ -228,10 +271,12 @@ internal sealed class MinigameInstructions : OfficeMenuUI
         AddShape(Region("Joystick Knob", tile, 0.722f, 0.545f, 0.842f, 0.705f), OfficeUITheme.Amber, ball);
     }
 
-    private RectTransform AddInstructionTile(RectTransform column, string caption)
+    private RectTransform AddInstructionTile(RectTransform column, string caption, bool wrapCaption = false)
     {
         TMP_Text label = AddText("Caption", column, caption, 23f);
-        SetRegion(label.rectTransform, 0f, 0f, 1f, 0.23f);
+        float inset = wrapCaption ? 0.03f : 0f;
+        SetRegion(label.rectTransform, inset, 0f, 1f - inset, 0.23f);
+        if (wrapCaption) label.textWrappingMode = TextWrappingModes.Normal;
 
         RectTransform viewport = Region("Tile Viewport", column, 0f, 0.25f, 1f, 1f);
         RectTransform tile = CreateRect("Tile", viewport, Vector2.zero, Vector2.zero);

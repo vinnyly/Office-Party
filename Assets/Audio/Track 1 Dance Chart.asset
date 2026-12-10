@@ -14,12 +14,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::DanceTrack
   clip: {fileID: 8300000, guid: d538bdef46dd1c640aed3d13ee4cc476, type: 3}
   volume: 0.5
-  beatOffsetMs: -100
+  beatOffsetMs: -170
   firstBeat: 17
   stepsPerBeat: 2
   approachBeats: 5
   fadeStart: 79
   lastBar: 37
+  overtimeLastBar: 61
   pattern: L.D.U.R. U.L.R.D. L.DU.R.U D.R.LU.R
   edits:
   - step: 2
@@ -378,60 +379,6 @@ MonoBehaviour:
     lane: -1
   - step: 294
     lane: -1
-  - step: 296
-    lane: -1
-  - step: 298
-    lane: -1
-  - step: 302
-    lane: -1
-  - step: 300
-    lane: -1
-  - step: 304
-    lane: -1
-  - step: 306
-    lane: -1
-  - step: 307
-    lane: -1
-  - step: 309
-    lane: -1
-  - step: 311
-    lane: -1
-  - step: 312
-    lane: -1
-  - step: 316
-    lane: -1
-  - step: 314
-    lane: -1
-  - step: 317
-    lane: -1
-  - step: 319
-    lane: -1
-  - step: 320
-    lane: -1
-  - step: 322
-    lane: -1
-  - step: 324
-    lane: -1
-  - step: 326
-    lane: -1
-  - step: 328
-    lane: -1
-  - step: 330
-    lane: -1
-  - step: 332
-    lane: -1
-  - step: 334
-    lane: -1
-  - step: 336
-    lane: -1
-  - step: 338
-    lane: -1
-  - step: 339
-    lane: -1
-  - step: 341
-    lane: -1
-  - step: 343
-    lane: -1
   - step: 816
     lane: 1
   - step: 817
@@ -487,4 +434,22 @@ MonoBehaviour:
   - step: 281
     lane: 2
   - step: 282
+    lane: -1
+  - step: 296
+    lane: -1
+  - step: 298
+    lane: -1
+  - step: 300
+    lane: -1
+  - step: 302
+    lane: -1
+  - step: 482
+    lane: -1
+  - step: 484
+    lane: -1
+  - step: 486
+    lane: -1
+  - step: 304
+    lane: -1
+  - step: 306
     lane: -1

@@ -2,6 +2,9 @@ using UnityEngine;
 
 internal sealed class PaperTossBombAssets : ScriptableObject
 {
+    internal const string ResourceName = "Paper Toss Boogie Bomb";
+    internal const float TargetSelectVolume = 0.65f;
+
     [SerializeField] internal GameObject bombPrefab;
     [SerializeField] internal GameObject burstPrefab;
     [SerializeField] internal RuntimeAnimatorController dancing;

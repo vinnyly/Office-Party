@@ -5,11 +5,15 @@ using UnityEngine.UI;
 [RequireComponent(typeof(Button))]
 internal sealed class OfficeButtonMotion : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
+    private const float PressDownSeconds = 0.035f;
+    private const float PressUpSeconds = 0.09f;
     private Button button;
     private Quaternion restRotation;
     private Vector3 restScale;
     private Color backgroundColor = Color.white;
     private bool hovered;
+    private bool styled;
+    private float pressElapsed = float.PositiveInfinity;
 
     private void Awake()
     {
@@ -22,15 +26,24 @@ internal sealed class OfficeButtonMotion : MonoBehaviour, IPointerEnterHandler, 
     private void LateUpdate()
     {
         ApplyBackground();
-        if (!button.IsInteractable())
-        {
-            ResetPose();
-            return;
-        }
+        if (!styled && float.IsPositiveInfinity(pressElapsed)) return;
+        float time = Time.unscaledTime;
+        bool sway = styled && button.IsInteractable();
+        if (styled) transform.localRotation = sway ? restRotation * SwayRotation(time) : restRotation;
+        float idleScale = sway ? 1f + 0.025f * Mathf.Sin(SwayPhase(time) * 2f) : 1f;
+        float press = pressElapsed < PressDownSeconds
+            ? Mathf.SmoothStep(0f, 1f, pressElapsed / PressDownSeconds)
+            : 1f - Mathf.SmoothStep(0f, 1f, (pressElapsed - PressDownSeconds) / PressUpSeconds);
+        transform.localScale = restScale * (idleScale * (1f - 0.10f * press));
+        pressElapsed = pressElapsed >= PressDownSeconds + PressUpSeconds
+            ? float.PositiveInfinity
+            : pressElapsed + Mathf.Min(Time.unscaledDeltaTime, PressDownSeconds);
+    }
 
-        float phase = SwayPhase(Time.unscaledTime);
-        transform.localRotation = restRotation * SwayRotation(Time.unscaledTime);
-        transform.localScale = restScale * (1f + 0.025f * Mathf.Sin(phase * 2f));
+    internal void PlayPress()
+    {
+        if (!styled && float.IsPositiveInfinity(pressElapsed)) restScale = transform.localScale;
+        pressElapsed = 0f;
     }
 
     internal static Quaternion SwayRotation(float time) => Quaternion.Euler(0f, 0f, 3f * Mathf.Sin(SwayPhase(time)));
@@ -39,6 +52,7 @@ internal sealed class OfficeButtonMotion : MonoBehaviour, IPointerEnterHandler, 
 
     internal void SetBackground(Color color)
     {
+        styled = true;
         backgroundColor = color;
         ApplyBackground();
     }
@@ -57,7 +71,7 @@ internal sealed class OfficeButtonMotion : MonoBehaviour, IPointerEnterHandler, 
 
     private void ApplyBackground()
     {
-        if (button == null || button.targetGraphic == null)
+        if (!styled || button == null || button.targetGraphic == null)
             return;
 
         Color color = backgroundColor;
@@ -70,13 +84,10 @@ internal sealed class OfficeButtonMotion : MonoBehaviour, IPointerEnterHandler, 
     private void OnDisable()
     {
         hovered = false;
+        bool restoreScale = styled || !float.IsPositiveInfinity(pressElapsed);
+        pressElapsed = float.PositiveInfinity;
         ApplyBackground();
-        ResetPose();
-    }
-
-    private void ResetPose()
-    {
-        transform.localRotation = restRotation;
-        transform.localScale = restScale;
+        if (styled) transform.localRotation = restRotation;
+        if (restoreScale) transform.localScale = restScale;
     }
 }

@@ -69,10 +69,11 @@ public sealed class PaperTossGame : OfficeMenuUI
     private const float DanceSeconds = 9f;
     private const float BombFlightSeconds = 0.56f;
     private const float BombAudioLeadSeconds = 0.15f;
-    private const string BombResource = "Paper Toss Boogie Bomb";
-    private const int FirstPeekRollSecond = 4;
-    private const float LastPossiblePeek = RoundSeconds - PaperTossBoss.PeekSeconds;
-    private const float PeekChancePerSecond = 0.15f;
+    private const float BombHintGap = 10f;
+    private const int GuidePeekAngle = 1;
+    private const float FirstPeekRollSecond = 4f;
+    private const float PeekChancePerRoll = 0.15f;
+    private const float RoundTwoPeekSpeed = 2f;
     private static readonly int[] PeekWeights = { 18, 18, 18, 18, 13, 10, 5 };
 
     private static readonly Color Red = new Color32(225, 57, 65, 255);
@@ -97,6 +98,7 @@ public sealed class PaperTossGame : OfficeMenuUI
     private float rimRadius;
     private float floorHeight;
     private RectTransform hud;
+    private FirstPlayGuide firstPlayGuide;
     private AudioSource effectsAudio;
     private AudioSource typingAudio;
     private AudioSource boogieAudio;
@@ -105,7 +107,7 @@ public sealed class PaperTossGame : OfficeMenuUI
     private TMP_Text timerLabel;
     private TMP_Text roundBanner;
     private int round;
-    private int nextPeekRollSecond;
+    private int nextPeekRoll;
     private int lastDisplayedSecond = -1;
     private int shotsInFlight;
     private float roundElapsed;
@@ -121,6 +123,8 @@ public sealed class PaperTossGame : OfficeMenuUI
     private float bombGrantedAt;
     private Player dancingPlayer;
     private RectTransform bombPrompt;
+    private RectTransform bombHint;
+    private bool showFirstBombHint;
     private TMP_Text selectKey;
     private TMP_Text throwKey;
     private GameObject pauseOverlay;
@@ -136,6 +140,13 @@ public sealed class PaperTossGame : OfficeMenuUI
     private void OnDisable()
     {
         InputSystem.onEvent -= RecordRelease;
+        if (firstPlayGuide != null)
+        {
+            firstPlayGuide.Close();
+            firstPlayGuide = null;
+            if (boss != null)
+                boss.EndPeek();
+        }
         bombTargetOutline.Show(null);
         if (paused)
             SetPaused(false);
@@ -165,10 +176,10 @@ public sealed class PaperTossGame : OfficeMenuUI
         effectsAudio.playOnAwake = false;
         boss.Initialize(rimCenter, effectsAudio);
 
-        bombAssets = Resources.Load<PaperTossBombAssets>(BombResource);
+        bombAssets = Resources.Load<PaperTossBombAssets>(PaperTossBombAssets.ResourceName);
         if (bombAssets == null || !bombAssets.IsComplete)
         {
-            Debug.LogError($"The {BombResource} asset needs a bomb prefab, burst prefab, dance controller, and impact sound.", this);
+            Debug.LogError($"The {PaperTossBombAssets.ResourceName} asset needs a bomb prefab, burst prefab, dance controller, and impact sound.", this);
             bombAssets = null;
         }
         else
@@ -216,6 +227,38 @@ public sealed class PaperTossGame : OfficeMenuUI
     }
 
     private void BeginMatch()
+    {
+        showFirstBombHint = FirstPlayGuide.TryBegin(FirstPlayGuide.Game.PaperToss);
+        if (showFirstBombHint)
+        {
+            Transform marker = boss.GetPeekMarker(GuidePeekAngle);
+            if (marker != null)
+            {
+                firstPlayGuide = FirstPlayGuide.Create(hud, mainCamera);
+                firstPlayGuide.StartCoroutine(ShowFirstPlayGuide(firstPlayGuide, marker));
+                return;
+            }
+        }
+
+        StartMatch();
+    }
+
+    private IEnumerator ShowFirstPlayGuide(FirstPlayGuide guide, Transform marker)
+    {
+        Vector3 focus = marker.position + Vector3.up * 0.95f;
+        yield return guide.ShowActors(focus, 2.2f, "DON'T get caught when he PEEKS.", new Vector2(-268f, 24f),
+            new[] { boss.GuideModel }, highlight: FirstPlayGuide.BossGlowColor, breathCount: 5,
+            begin: () => boss.StartPeek(GuidePeekAngle),
+            animate: elapsed => boss.UpdatePeek(Mathf.Min(elapsed, PaperTossBoss.PeekRevealSeconds)),
+            revealSeconds: PaperTossBoss.PeekRevealSeconds);
+        yield return guide.ReturnToNormalView(boss.RetractGuidePeek());
+
+        firstPlayGuide = null;
+        guide.Close();
+        StartMatch();
+    }
+
+    private void StartMatch()
     {
         BuildHud();
         if (typingLoop != null)
@@ -301,16 +344,17 @@ public sealed class PaperTossGame : OfficeMenuUI
 
     private void UpdateBossPeeks()
     {
-        boss.UpdatePeek(roundElapsed - peekStarted);
-        int elapsedSecond = Mathf.FloorToInt(roundElapsed);
-        if (elapsedSecond < nextPeekRollSecond)
+        float peekSpeed = round == 2 ? RoundTwoPeekSpeed : 1f;
+        boss.UpdatePeek((roundElapsed - peekStarted) * peekSpeed);
+        int roll = Mathf.FloorToInt((roundElapsed - FirstPeekRollSecond) * peekSpeed);
+        if (roll < nextPeekRoll)
             return;
 
-        nextPeekRollSecond = elapsedSecond + 1;
-        if (!boss.CanStartPeek || roundElapsed > LastPossiblePeek)
+        nextPeekRoll = roll + 1;
+        if (!boss.CanStartPeek || RoundSeconds - roundElapsed < PaperTossBoss.PeekSeconds / peekSpeed)
             return;
 
-        if (UnityEngine.Random.value < PeekChancePerSecond)
+        if (UnityEngine.Random.value < PeekChancePerRoll)
         {
             peekStarted = roundElapsed;
             boss.StartPeek(PickPeekAngle(UnityEngine.Random.Range(0, 100)));
@@ -346,7 +390,7 @@ public sealed class PaperTossGame : OfficeMenuUI
         foreach (Player player in players)
             player.releaseTime = double.PositiveInfinity;
         roundElapsed = 0f;
-        nextPeekRollSecond = FirstPeekRollSecond;
+        nextPeekRoll = 0;
         lastDisplayedSecond = -1;
         nextBombGrant = BoogieGrantInterval;
         bombThrowInProgress = false;
@@ -354,6 +398,8 @@ public sealed class PaperTossGame : OfficeMenuUI
 
         roundPlaying = true;
         UpdateRoundTimer();
+        if (round == 2)
+            ShowSpeedUp("Boss will peek faster! Be careful..", 2.5f, playWarning: true);
     }
 
     internal static int PickPeekAngle(int roll)
@@ -426,6 +472,9 @@ public sealed class PaperTossGame : OfficeMenuUI
         if (!boss.TryClaimGrab(player.actor, () => StopBoogieAudio(player), out IEnumerator grab))
             return false;
 
+        if (boss.NoticePosition is Vector3 noticePosition)
+            ShowBossNotice(noticePosition);
+        OfficeSounds.PlayPaperTossNotice(effectsAudio);
         StartCoroutine(CapturePlayer(player, grab));
         return true;
     }
@@ -501,6 +550,9 @@ public sealed class PaperTossGame : OfficeMenuUI
         if (round == 0 || matchFinished)
             return;
 
+        if (BossNoticeVisible)
+            UpdateBossNotice(mainCamera, boss.NoticePosition);
+
         foreach (Player player in players)
         {
             if (player.paper != null)
@@ -531,9 +583,16 @@ public sealed class PaperTossGame : OfficeMenuUI
             RectTransformUtility.ScreenPointToLocalPointInRectangle(hud, point, null, out Vector2 position);
             Rect bounds = hud.rect;
             Vector2 halfSize = bombPrompt.sizeDelta * 0.5f;
+            float rightInset = halfSize.x;
+            float verticalInset = halfSize.y;
+            if (bombHint != null && bombHint.gameObject.activeSelf)
+            {
+                rightInset += BombHintGap + bombHint.sizeDelta.x + 12f;
+                verticalInset = Mathf.Max(verticalInset, bombHint.sizeDelta.y * 0.5f);
+            }
             bombPrompt.anchoredPosition = new Vector2(
-                Mathf.Clamp(position.x, bounds.xMin + halfSize.x, bounds.xMax - halfSize.x),
-                Mathf.Clamp(position.y + halfSize.y, bounds.yMin + halfSize.y, bounds.yMax - halfSize.y));
+                Mathf.Clamp(position.x, bounds.xMin + halfSize.x, bounds.xMax - rightInset),
+                Mathf.Clamp(position.y + halfSize.y, bounds.yMin + verticalInset, bounds.yMax - verticalInset));
         }
     }
 
@@ -585,7 +644,7 @@ public sealed class PaperTossGame : OfficeMenuUI
         if (SelectButton(holder.slot)?.wasPressedThisFrame == true || players[bombTargetIndex].beingCaptured)
             AdvanceBombTarget();
         if (bombTargetIndex != previousTarget)
-            PlaySound(bombAssets.selectSound, 0.65f);
+            PlaySound(bombAssets.selectSound, PaperTossBombAssets.TargetSelectVolume);
 
         Player target = players[bombTargetIndex];
         float cockWeight = Mathf.SmoothStep(0f, 1f, (Time.time - bombGrantedAt) / ReleaseSeconds);
@@ -597,7 +656,7 @@ public sealed class PaperTossGame : OfficeMenuUI
         bombHolder = null;
         bombThrowInProgress = true;
         bombTargetOutline.Show(null);
-        bombPrompt.gameObject.SetActive(false);
+        HideBombPrompt();
         PlaySound(throwSound, 0.65f);
         StartCoroutine(Throw(holder, targetSeat, () =>
         {
@@ -634,6 +693,15 @@ public sealed class PaperTossGame : OfficeMenuUI
             _ => ("A", "Y")
         };
         bombPrompt.gameObject.SetActive(true);
+        if (showFirstBombHint)
+        {
+            showFirstBombHint = false;
+            bombHint = CreateGuideTooltip(bombPrompt, "Throw this at a friend to RISK them getting caught!",
+                new Vector2(320f, 76f));
+            bombHint.anchorMin = bombHint.anchorMax = new Vector2(1f, 0.5f);
+            bombHint.pivot = new Vector2(0f, 0.5f);
+            bombHint.anchoredPosition = Vector2.right * BombHintGap;
+        }
         PlaySound(bombAssets.grantSound, 0.8f);
     }
 
@@ -662,7 +730,14 @@ public sealed class PaperTossGame : OfficeMenuUI
         bombHolder.actor.Pose(0f, 0f, 0f);
         bombHolder = null;
         bombTargetOutline.Show(null);
+        HideBombPrompt();
+    }
+
+    private void HideBombPrompt()
+    {
         bombPrompt.gameObject.SetActive(false);
+        if (bombHint != null)
+            bombHint.gameObject.SetActive(false);
     }
 
     private IEnumerator FlyBoogieBomb(Transform bomb, Player target)
@@ -828,7 +903,7 @@ public sealed class PaperTossGame : OfficeMenuUI
             effectsAudio.PlayOneShot(clip, volume);
     }
 
-    private static IEnumerator AnimateArc(Transform item, Func<Vector3> destination, float duration, float lift,
+    internal static IEnumerator AnimateArc(Transform item, Func<Vector3> destination, float duration, float lift,
         float cueLeadSeconds = 0f, Action cue = null)
     {
         Vector3 origin = item.position;
@@ -901,6 +976,8 @@ public sealed class PaperTossGame : OfficeMenuUI
         timerLabel.alignment = TextAlignmentOptions.MidlineLeft;
         timerLabel.textWrappingMode = TextWrappingModes.NoWrap;
 
+        BuildBossNotice(hud);
+        BuildAnnouncements(hud, () => paused);
         RectTransform banner = CreateRect("Round Complete Banner", hud, new Vector2(0f, 75f), new Vector2(360f, 72f));
         OfficeUITheme.StylePanel(banner.gameObject.AddComponent<Image>(), 5);
         roundBanner = CreateText("Round Complete Text", banner, Vector2.zero, banner.sizeDelta, 34f);

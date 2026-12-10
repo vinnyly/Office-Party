@@ -297,7 +297,7 @@ public class IntroController : MonoBehaviour
 
         CreateModeText(go.transform, "Label", label, font,
             new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.92f),
-            20f, FontStyles.Bold, TextAlignmentOptions.Center, textColor);
+            20f, FontStyles.Bold | FontStyles.UpperCase, TextAlignmentOptions.Center, textColor);
     }
 
     private TMP_Text CreateModeText(Transform parent, string name, string content,

@@ -11,6 +11,13 @@ public enum PatrolStyle
 
 public class BossMovement : MonoBehaviour
 {
+    private enum MovementBeat
+    {
+        Ready,
+        Turning,
+        Stepping
+    }
+
     [SerializeField]
     private Vector2Int startCell = new Vector2Int(4, 4);
 
@@ -25,21 +32,22 @@ public class BossMovement : MonoBehaviour
 
     [SerializeField] private GameObject stunStarsPrefab;
     private Transform stunStars;
-    private Transform stunHead;
+    private Transform head;
     private float stunHeight;
 
     private BoardGrid grid;
     private PlayerMovement[] players;
     private static readonly int IsWalking = Animator.StringToHash("IsWalking");
     private Animator characterAnimator;
+    private Quaternion? originalFacing;
     private int lastWalkFrame = -1;
 
     private float currentCellsPerSecond;
     private Vector2Int currentCell;
     private Vector2Int destinationCell;
     private Vector3 targetPosition;
-    private bool stepInProgress;
-    private float stepProgress;
+    private MovementBeat beat;
+    private float beatProgress;
 
     private const double TargetLockSeconds = 5.0;
     private PlayerMovement chaseTarget;
@@ -66,8 +74,11 @@ public class BossMovement : MonoBehaviour
     public float CurrentSpeed => currentCellsPerSecond;
 
     public PlayerMovement Captive { get; private set; }
-    internal bool OccupiesCell(Vector2Int cell) => cell == currentCell || (stepInProgress && cell == destinationCell);
+    internal bool OccupiesCell(Vector2Int cell) => cell == currentCell || (beat == MovementBeat.Stepping && cell == destinationCell);
     public Transform Facing => characterAnimator != null ? characterAnimator.transform : transform;
+    internal Vector3 NoticePosition => head != null
+        ? head.position + Vector3.up * 0.12f
+        : transform.position + Vector3.up * grid.cellSize;
     private RuntimeAnimatorController normalController;
     private System.Random escapeRandom;
     private Vector2Int lastDirection;
@@ -179,12 +190,9 @@ public class BossMovement : MonoBehaviour
             stunStars = Instantiate(stunStarsPrefab, transform).transform;
             Transform foot = null;
             if (characterAnimator != null && characterAnimator.isHuman)
-            {
-                stunHead = characterAnimator.GetBoneTransform(HumanBodyBones.Head);
                 foot = characterAnimator.GetBoneTransform(HumanBodyBones.LeftFoot);
-            }
-            stunHeight = stunHead != null && foot != null
-                ? Vector3.Distance(stunHead.position, foot.position)
+            stunHeight = head != null && foot != null
+                ? Vector3.Distance(head.position, foot.position)
                 : grid.cellSize;
             // The prefab is modeled in units of character height.
             stunStars.localScale = Vector3.one * (stunHeight / Mathf.Max(0.001f, transform.lossyScale.y));
@@ -198,8 +206,8 @@ public class BossMovement : MonoBehaviour
 
     private void PositionStunStars()
     {
-        Vector3 head = stunHead != null ? stunHead.position : transform.position + Vector3.up * stunHeight;
-        stunStars.position = head + Vector3.up * (stunHeight * 0.22f);
+        Vector3 headPosition = head != null ? head.position : transform.position + Vector3.up * stunHeight;
+        stunStars.position = headPosition + Vector3.up * (stunHeight * 0.22f);
     }
 
     private void LateUpdate()
@@ -244,14 +252,19 @@ public class BossMovement : MonoBehaviour
         SetStunRemaining(0);
         currentCellsPerSecond = initialSpeed;
         characterAnimator = GetComponentInChildren<Animator>(true);
+        head = characterAnimator != null && characterAnimator.isHuman
+            ? characterAnimator.GetBoneTransform(HumanBodyBones.Head)
+            : null;
         normalController = characterAnimator != null ? characterAnimator.runtimeAnimatorController : null;
+        originalFacing ??= Facing.rotation;
+        Facing.rotation = Quaternion.AngleAxis(180f, Vector3.up) * originalFacing.Value;
         escapeRandom = new System.Random(seed);
         lastDirection = Vector2Int.zero;
         lastWalkFrame = -1;
         currentCell = startCell;
         transform.position = GetPosition(startCell);
-        stepInProgress = false;
-        stepProgress = 0f;
+        beat = MovementBeat.Ready;
+        beatProgress = 0f;
         chaseTarget = null;
         chaseDirection = Vector2Int.zero;
         movementTime = 0;
@@ -317,7 +330,7 @@ public class BossMovement : MonoBehaviour
         }
     }
 
-    // Each beat covers one adjacent tile and includes a pause at its center.
+    // Each beat either turns in place or covers one adjacent tile with a pause at its center.
     public void Tick(float deltaTime, float? movementSpeed = null)
     {
         if (deltaTime <= 0f)
@@ -325,43 +338,91 @@ public class BossMovement : MonoBehaviour
 
         double decisionTime = movementTime;
         movementTime += deltaTime;
-        if (!stepInProgress)
+        if (beat == MovementBeat.Ready)
         {
             destinationCell = Captive == null ? ChooseNextCell(decisionTime) : ChooseEscapeCell();
 
             if (destinationCell == currentCell)
             {
-                stepProgress = 0f;
+                beatProgress = 0f;
                 return;
             }
 
             targetPosition = GetPosition(destinationCell);
-            stepInProgress = true;
+            beat = lastDirection != Vector2Int.zero && destinationCell - currentCell != lastDirection
+                ? MovementBeat.Turning
+                : MovementBeat.Stepping;
         }
 
-        Vector3 previousPosition = transform.position;
-        stepProgress += (movementSpeed ?? currentCellsPerSecond) * deltaTime;
-        transform.position = Vector3.Lerp(
-            GetPosition(currentCell),
-            targetPosition,
-            stepProgress / stepTravelFraction
-        );
-
-        if (transform.position != previousPosition)
+        beatProgress += (movementSpeed ?? currentCellsPerSecond) * deltaTime;
+        if (beat == MovementBeat.Turning)
         {
+            AnimateTurn();
             lastWalkFrame = Time.frameCount;
-            lastDirection = destinationCell - currentCell;
-            Facing.forward = new Vector3(lastDirection.x, 0f, lastDirection.y);
+        }
+        else
+        {
+            Vector3 previousPosition = transform.position;
+            transform.position = Vector3.Lerp(GetPosition(currentCell), targetPosition, beatProgress / stepTravelFraction);
+            if (transform.position != previousPosition)
+            {
+                lastWalkFrame = Time.frameCount;
+                lastDirection = destinationCell - currentCell;
+                Facing.forward = ToWorldDirection(lastDirection);
+            }
         }
 
-        if (stepProgress >= 1f || Mathf.Approximately(stepProgress, 1f))
+        if (beatProgress >= 1f || Mathf.Approximately(beatProgress, 1f))
         {
-            currentCell = destinationCell;
-            stepInProgress = false;
-            // Carry fractional time forward, while showing at most one tile per tick.
-            stepProgress = Mathf.Max(0f, stepProgress - 1f) % 1f;
+            if (beat == MovementBeat.Turning)
+            {
+                beat = MovementBeat.Stepping;
+            }
+            else
+            {
+                currentCell = destinationCell;
+                beat = MovementBeat.Ready;
+            }
+
+            // Carry fractional time forward, while showing at most one beat per tick.
+            beatProgress = Mathf.Max(0f, beatProgress - 1f) % 1f;
         }
     }
+
+    private void AnimateTurn()
+    {
+        const float windupEnd = 0.2f;
+        const float windupDegrees = 20f;
+        const float overshootAt = 0.65f;
+        const float overshootDegrees = 10f;
+
+        Vector3 from = ToWorldDirection(lastDirection);
+        Vector3 to = ToWorldDirection(destinationCell - currentCell);
+        float turnAngle = Vector3.SignedAngle(from, to, Vector3.up);
+        float turnSign = Mathf.Sign(turnAngle);
+        float windup = -turnSign * windupDegrees;
+        float overshoot = turnAngle + turnSign * overshootDegrees;
+
+        float angle;
+        if (beatProgress < windupEnd)
+        {
+            angle = Mathf.SmoothStep(0f, windup, beatProgress / windupEnd);
+        }
+        else if (beatProgress < overshootAt)
+        {
+            // Accelerate out of the windup, then brake sharply at the overshoot.
+            float swingProgress = (beatProgress - windupEnd) / (overshootAt - windupEnd);
+            angle = Mathf.Lerp(windup, overshoot, swingProgress * swingProgress);
+        }
+        else
+        {
+            angle = Mathf.SmoothStep(overshoot, turnAngle, (beatProgress - overshootAt) / (1f - overshootAt));
+        }
+
+        Facing.rotation = Quaternion.AngleAxis(angle, Vector3.up) * Quaternion.LookRotation(from);
+    }
+
+    private static Vector3 ToWorldDirection(Vector2Int direction) => new Vector3(direction.x, 0f, direction.y);
 
     private Vector2Int ChooseNextCell(double decisionTime)
     {

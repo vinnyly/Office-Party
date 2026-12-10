@@ -33,7 +33,7 @@ internal sealed class PaperTossResults : OfficeMenuUI
     private float stageWidth;
 
     internal void Show(RectTransform canvas, Entry[] entries, UnityAction next, UnityAction select, UnityAction menu,
-        string nextLabel = "Next Game")
+        string nextLabel = "Next Game", (GameObject character, AnimationClip clip, double time) floorDancer = default)
     {
         hud = canvas;
         var assets = Resources.Load<PaperTossResultsAssets>("Paper Toss Results");
@@ -46,7 +46,11 @@ internal sealed class PaperTossResults : OfficeMenuUI
             highestScore = Mathf.Max(highestScore, entry.score);
 
         stageWidth = Mathf.Max(6f, entries.Length * PodiumSpacing + 0.7f);
+        float floorDancerX = (entries.Length + 1) * PodiumSpacing * 0.5f;
+        if (floorDancer.character != null)
+            stageWidth = Mathf.Max(stageWidth, 2f * (floorDancerX + 1.5f));
         CreateCamera();
+        CreateFaceLight();
         CreateBox("Stage Floor", StageOrigin - Vector3.up * 0.16f, new Vector3(35f, 0.3f, 22f),
             new Color32(99, 159, 194, 255));
 
@@ -58,24 +62,32 @@ internal sealed class PaperTossResults : OfficeMenuUI
             float height = winner ? 0.82f : 0.42f;
             Vector3 spot = StageOrigin + Vector3.right * ((i - (entries.Length - 1) * 0.5f) * PodiumSpacing);
             Color color = PlayerColors[entry.playerNumber - 1];
-            CreateBox($"Player {entry.playerNumber} Podium", spot + Vector3.up * (height * 0.5f),
+            string name = $"Player {entry.playerNumber}";
+            CreateBox($"{name} Podium", spot + Vector3.up * (height * 0.5f),
                 new Vector3(2.15f, height, 1.85f), Color.Lerp(color, Color.white, 0.45f));
 
             Vector3 podiumTop = spot + Vector3.up * height;
             GameObject model = Instantiate(entry.character, podiumTop, Quaternion.Euler(0f, 180f, 0f), transform);
-            model.name = $"Results Player {entry.playerNumber}";
+            model.name = $"Results {name}";
             PlayAnimation(model, winner ? assets?.breakdance : assets?.sad);
             if (winner)
                 AddConfetti(podiumTop + Vector3.up * 2.25f);
 
             if (entry.score != 0)
             {
-                TMP_Text score = CreateText($"Results Player {entry.playerNumber} Score", hud,
+                TMP_Text score = CreateText($"Results {name} Score", hud,
                     Vector2.zero, new Vector2(164f, 58f), 46f);
                 score.text = entry.score.ToString();
                 score.color = color;
                 scores.Add((score.rectTransform, podiumTop + Vector3.up * 1.95f));
             }
+        }
+        if (floorDancer.character != null)
+        {
+            Vector3 spot = StageOrigin + new Vector3(floorDancerX, floorDancer.character.transform.position.y, 0f);
+            GameObject model = Instantiate(floorDancer.character, spot, Quaternion.Euler(0f, 180f, 0f), transform);
+            model.name = "Results Boss";
+            PlayAnimation(model, floorDancer.clip != null ? floorDancer.clip : assets?.breakdance, floorDancer.time);
         }
         animations.Play();
 
@@ -108,6 +120,21 @@ internal sealed class PaperTossResults : OfficeMenuUI
         resultsCamera.farClipPlane = 32f;
     }
 
+    private void CreateFaceLight()
+    {
+        var lightObject = new GameObject("Results Face Light", typeof(Light));
+        lightObject.transform.SetParent(transform, false);
+        lightObject.transform.position = StageOrigin + new Vector3(0f, 3.2f, -7f);
+        lightObject.transform.LookAt(StageOrigin + Vector3.up * 1.8f);
+
+        Light light = lightObject.GetComponent<Light>();
+        light.type = LightType.Spot;
+        light.spotAngle = 110f;
+        light.innerSpotAngle = 95f;
+        light.range = 18f;
+        light.intensity = 32f;
+    }
+
     private void CreateBox(string label, Vector3 position, Vector3 size, Color color)
     {
         GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -123,7 +150,7 @@ internal sealed class PaperTossResults : OfficeMenuUI
         box.GetComponent<Renderer>().sharedMaterial = material;
     }
 
-    private void PlayAnimation(GameObject model, AnimationClip clip)
+    private void PlayAnimation(GameObject model, AnimationClip clip, double startingTime = 0.0)
     {
         Animator animator = model.GetComponentInChildren<Animator>(true);
         if (animator == null)
@@ -134,7 +161,9 @@ internal sealed class PaperTossResults : OfficeMenuUI
             return;
 
         var output = AnimationPlayableOutput.Create(animations, model.name, animator);
-        output.SetSourcePlayable(AnimationClipPlayable.Create(animations, clip));
+        var playable = AnimationClipPlayable.Create(animations, clip);
+        playable.SetTime(startingTime);
+        output.SetSourcePlayable(playable);
     }
 
     private void AddConfetti(Vector3 position)

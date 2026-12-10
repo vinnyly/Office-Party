@@ -5,6 +5,7 @@ using UnityEngine;
 public sealed class PaperTossBoss : MonoBehaviour
 {
     internal const float PeekSeconds = 2.5f;
+    internal const float PeekRevealSeconds = 0.24f;
     private const float GrabGraceSeconds = 0.5f;
     private const float PeekSecondsAfterGrab = 1f;
     private const float CapturePeekCooldownSeconds = 5f;
@@ -33,6 +34,7 @@ public sealed class PaperTossBoss : MonoBehaviour
     [SerializeField] private Transform[] captureFingers;
 
     private Transform visual;
+    private Transform head;
     private AudioSource effectsAudio;
     private Vector3 boardCenter;
     private Vector3 peekDirection;
@@ -54,6 +56,18 @@ public sealed class PaperTossBoss : MonoBehaviour
 
     private bool IsPeeking => activeAngle != null;
     internal bool CanStartPeek => !IsPeeking && !grabInProgress && Time.time >= nextPeekAllowedAt;
+    internal Transform GuideModel => visual;
+    internal Transform GetPeekMarker(int angleIndex) => angleIndex < peekAngles.Length ? peekAngles[angleIndex] : null;
+    internal Vector3? NoticePosition
+    {
+        get
+        {
+            if (visual == null || !visual.gameObject.activeInHierarchy)
+                return null;
+
+            return head != null ? head.position + visual.up * 0.12f : visual.position + visual.up * 1.6f;
+        }
+    }
 
     internal void Initialize(Vector3 basket, AudioSource audioSource)
     {
@@ -66,6 +80,7 @@ public sealed class PaperTossBoss : MonoBehaviour
             visual.name = "Peeking Boss";
         }
         Animator animator = visual.GetComponentInChildren<Animator>(true);
+        head = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
         if (animator != null)
         {
             animator.runtimeAnimatorController = bossIdle;
@@ -141,7 +156,7 @@ public sealed class PaperTossBoss : MonoBehaviour
             return;
         }
 
-        float reveal = Mathf.SmoothStep(0f, 1f, elapsed / 0.24f);
+        float reveal = Mathf.SmoothStep(0f, 1f, elapsed / PeekRevealSeconds);
         float retract = Mathf.SmoothStep(0f, 1f, (peekEndTime - elapsed) / 0.26f);
         float visibility = reveal * retract;
         visual.position = peekBase - peekDirection * (PeekTravel * (1f - visibility));
@@ -156,12 +171,30 @@ public sealed class PaperTossBoss : MonoBehaviour
         }
     }
 
+    internal IEnumerator RetractGuidePeek()
+    {
+        if (!IsPeeking)
+            yield break;
+
+        // Run the same reveal motion backwards, including after a mid-peek skip.
+        float revealedFor = Mathf.Min(peekElapsed, PeekRevealSeconds);
+        for (float remaining = revealedFor; remaining > 0f; remaining -= Mathf.Min(Time.unscaledDeltaTime, 0.05f))
+        {
+            UpdatePeek(remaining);
+            yield return null;
+        }
+
+        UpdatePeek(0f);
+        EndPeek();
+    }
+
     internal void EndPeek()
     {
         activeAngle = null;
         activeBeatingAnchor = null;
         watchedPlayer = null;
-        visual.gameObject.SetActive(false);
+        if (visual != null)
+            visual.gameObject.SetActive(false);
     }
 
     internal bool TryClaimGrab(PaperTossPlayer player, Action onGrabbed, out IEnumerator grab)

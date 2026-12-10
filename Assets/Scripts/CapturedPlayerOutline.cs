@@ -35,6 +35,15 @@ internal sealed class CapturedPlayerOutline
         }
     }
 
+    internal void SetAppearance(Color color, float widthPixels)
+    {
+        if (material == null)
+            return;
+
+        material.SetColor("_OutlineColor", color);
+        material.SetFloat("_WidthPixels", widthPixels);
+    }
+
     private void CreateRenderers(Component captive)
     {
         if (material == null)

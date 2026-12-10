@@ -7,49 +7,89 @@ using UnityEngine.UI;
 
 public sealed class SceneLoadTransition : OfficeMenuUI
 {
+    private const string StartupScene = "Startup";
+    private const string IntroScene = "Intro Cutscene Outside";
     private const float DropSeconds = 0.42f;
     private const float BounceSeconds = 0.48f;
     private const float ExitSeconds = 0.36f;
+    private const float StartupAnimationSpeed = 0.7f;
+    private const float StartupHoldSeconds = 1.4f;
     private static SceneLoadTransition active;
     public static bool IsActive => active != null;
 
     private RectTransform panel;
     private readonly Image[] dots = new Image[3];
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void ShowAtStartup()
+    {
+        string firstScene = SceneManager.GetActiveScene().name;
+        bool loadIntro = firstScene == StartupScene;
+        // Starting Play mode directly in the intro should show the same transition.
+        if (!loadIntro && firstScene != IntroScene) return;
+        if (loadIntro && !CanLoadScene(IntroScene)) return;
+
+        Cursor.visible = false;
+        SceneLoadTransition transition = CreateTransition(persist: loadIntro);
+        transition.GetComponent<Image>().color = Color.black;
+        transition.StartCoroutine(transition.LoadIntroAtStartup(loadIntro));
+    }
+
     public static bool TryLoad(string sceneName, AudioSource outgoingMusic = null, float fadeSeconds = 0f)
     {
-        if (IsActive) return false;
-        if (!Application.CanStreamedLevelBeLoaded(sceneName))
-        {
-            Debug.LogError($"Cannot load scene '{sceneName}'. Check the scenes enabled in the build.");
-            return false;
-        }
+        if (IsActive || !CanLoadScene(sceneName)) return false;
 
         AsyncOperation load = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Single);
         if (load == null) return false;
         load.allowSceneActivation = false;
 
-        StartTransition(load, outgoingMusic, fadeSeconds, null, null);
+        SceneLoadTransition transition = CreateTransition(persist: true);
+        transition.StartCoroutine(transition.RevealWhenLoaded(load, outgoingMusic, fadeSeconds, null, null));
         return true;
     }
 
     internal static void PlayInScene(Action covered, Action revealed, AudioSource outgoingMusic)
     {
-        if (!IsActive)
-            StartTransition(null, outgoingMusic, DropSeconds + BounceSeconds, covered, revealed);
+        if (IsActive) return;
+
+        SceneLoadTransition transition = CreateTransition(persist: false);
+        transition.StartCoroutine(transition.RevealWhenLoaded(null, outgoingMusic,
+            DropSeconds + BounceSeconds, covered, revealed));
     }
 
-    private static void StartTransition(AsyncOperation load, AudioSource outgoingMusic, float fadeSeconds,
-        Action covered, Action revealed)
+    private static bool CanLoadScene(string sceneName)
+    {
+        if (Application.CanStreamedLevelBeLoaded(sceneName)) return true;
+
+        Debug.LogError($"Cannot load scene '{sceneName}'. Check the scenes enabled in the build.");
+        return false;
+    }
+
+    private static SceneLoadTransition CreateTransition(bool persist)
     {
         var root = new GameObject("Scene Loading Screen", typeof(RectTransform), typeof(Canvas),
             typeof(CanvasScaler), typeof(GraphicRaycaster), typeof(Image));
-        if (load != null)
+        if (persist)
             DontDestroyOnLoad(root);
         active = root.AddComponent<SceneLoadTransition>();
         active.BuildScreen();
         EventSystem.current?.SetSelectedGameObject(null);
-        active.StartCoroutine(active.RevealWhenLoaded(load, outgoingMusic, fadeSeconds, covered, revealed));
+        return active;
+    }
+
+    private IEnumerator LoadIntroAtStartup(bool loadIntro)
+    {
+        // Give the loading canvas a frame to draw before beginning the scene load.
+        yield return null;
+
+        AsyncOperation load = null;
+        if (loadIntro)
+        {
+            load = SceneManager.LoadSceneAsync(IntroScene, LoadSceneMode.Single);
+            if (load != null) load.allowSceneActivation = false;
+        }
+
+        yield return RevealWhenLoaded(load, null, 0f, null, null, startup: true);
     }
 
     private void BuildScreen()
@@ -69,7 +109,7 @@ public sealed class SceneLoadTransition : OfficeMenuUI
         panel.gameObject.AddComponent<Image>().color = new Color32(183, 224, 248, 255);
 
         var logo = CreateRect("Game Logo", panel, Vector2.zero, new Vector2(104f, 104f)).gameObject.AddComponent<Image>();
-        logo.sprite = Resources.Load<Sprite>("LoadingCube");
+        logo.sprite = Resources.Load<Sprite>("Logo");
         logo.preserveAspect = true;
         logo.raycastTarget = false;
 
@@ -141,8 +181,9 @@ public sealed class SceneLoadTransition : OfficeMenuUI
     }
 
     private IEnumerator RevealWhenLoaded(AsyncOperation load, AudioSource music, float fadeSeconds,
-        Action covered, Action revealed)
+        Action covered, Action revealed, bool startup = false)
     {
+        float animationSpeed = startup ? StartupAnimationSpeed : 1f;
         float fade = music != null && music.isPlaying ? Mathf.Max(0f, fadeSeconds) : 0f;
         float volume = music != null ? music.volume : 0f;
         float elapsed = 0f;
@@ -152,7 +193,7 @@ public sealed class SceneLoadTransition : OfficeMenuUI
             yield return null;
             elapsed += Time.unscaledDeltaTime;
             // A slow loading frame should not skip the entire drop or bounce.
-            float step = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            float step = Mathf.Min(Time.unscaledDeltaTime, 0.05f) * animationSpeed;
             animationTime = animationTime < DropSeconds
                 ? Mathf.Min(DropSeconds, animationTime + step)
                 : animationTime + step;
@@ -161,6 +202,7 @@ public sealed class SceneLoadTransition : OfficeMenuUI
                 music.volume = volume * (1f - Mathf.Clamp01(elapsed / fade));
         }
 
+        double coveredAt = Time.realtimeSinceStartupAsDouble;
         if (music != null) music.Stop();
         if (load != null)
         {
@@ -172,11 +214,20 @@ public sealed class SceneLoadTransition : OfficeMenuUI
         // Let the destination run Start and draw behind the settled panel before revealing it.
         yield return null;
 
+        if (startup)
+        {
+            OutsideIntroCutscene intro = FindFirstObjectByType<OutsideIntroCutscene>();
+            if (intro != null) yield return intro.WaitForMenuBackground();
+            while (Time.realtimeSinceStartupAsDouble < coveredAt + StartupHoldSeconds)
+                yield return null;
+            GetComponent<Image>().color = Color.clear;
+        }
+
         float exitTime = 0f;
         while (exitTime < ExitSeconds)
         {
             yield return null;
-            exitTime += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            exitTime += Mathf.Min(Time.unscaledDeltaTime, 0.05f) * animationSpeed;
             float fall = Mathf.Clamp01(exitTime / ExitSeconds);
             SetPanelHeight(-fall * fall);
         }
