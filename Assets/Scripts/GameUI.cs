@@ -9,7 +9,6 @@ using UnityEngine.UI;
 [DisallowMultipleComponent]
 public class GameUI : OfficeMenuUI
 {
-    private static readonly Color SpeedUpBannerColor = new Color(0.84f, 0.24f, 0.16f, 0.96f);
     public static readonly Color RoundCompleteBannerColor = new Color(0.14f, 0.62f, 0.36f, 0.96f);
     public static readonly Color NightmareBannerColor = new Color(0.55f, 0.10f, 0.28f, 0.96f);
     private static readonly Color32 CaptureRed = new Color32(255, 22, 44, 255);
@@ -37,12 +36,6 @@ public class GameUI : OfficeMenuUI
     private Rect lastViewport;
     private Vector2 lastClipPlanes;
     private Vector3 bossScreenTop;
-    private GameObject announcementBanner;
-    private Image announcementBg;
-    private TMP_Text announcementText;
-    private float announcementTimer;
-    private TMP_Text speedUpEffect;
-    private Coroutine speedUpAnimation;
     private BossMovement bossActor;
     private readonly CapturedPlayerOutline captiveOutline = new CapturedPlayerOutline();
     private TMP_Text rescueWarning;
@@ -121,46 +114,18 @@ public class GameUI : OfficeMenuUI
             AddNameplate(players[i], $"P{i + 1}", PlayerColors[i], 34f);
         }
         AddNameplate(boss, "BOSS", Color.gray, 54f);
+        BuildBossNotice(nameplateLayer);
+
         niceSave = CreateText("Nice Save", nameplateLayer, Vector2.zero, new Vector2(220, 56), 16f);
         niceSave.text = "Nice save!";
         niceSave.gameObject.SetActive(false);
 
         BuildHud();
-        RectTransform bannerRect = CreateRect(
-            "Announcement Banner",
-            canvasObject.transform,
-            new Vector2(0, -106),
-            new Vector2(560, 52)
-        );
-
-        bannerRect.anchorMin = bannerRect.anchorMax = new Vector2(0.5f, 1f);
-        announcementBanner = bannerRect.gameObject;
-
-        Image bannerPanel = announcementBanner.AddComponent<Image>();
-        OfficeUITheme.StylePanel(bannerPanel, 2);
-        bannerPanel.raycastTarget = false;
-        RectTransform accent = CreateRect("Announcement Accent", bannerRect, new Vector2(8f, 0f), new Vector2(4f, 28f));
-        accent.anchorMin = accent.anchorMax = new Vector2(0f, 0.5f);
-        announcementBg = accent.gameObject.AddComponent<Image>();
-        announcementBg.color = SpeedUpBannerColor;
-        announcementBg.raycastTarget = false;
-
-        announcementText = CreateText(
-            "Announcement Text",
-            bannerRect,
-            Vector2.zero,
-            new Vector2(530, 46),
-            26
-        );
-
-        announcementBanner.SetActive(false);
+        BuildAnnouncements(canvasObject.transform, () => pauseOverlay.activeSelf);
 
         rescueWarning = CreateText("Rescue Warning", canvasObject.transform, Vector2.zero, new Vector2(570, 60), 28f);
         rescueWarning.color = CaptureRed;
         rescueWarning.gameObject.SetActive(false);
-        speedUpEffect = CreateText("Speed Up Effect", canvasObject.transform, Vector2.zero, new Vector2(540, 86), 48f);
-        speedUpEffect.color = CaptureRed;
-        speedUpEffect.gameObject.SetActive(false);
         hud.transform.SetAsLastSibling();
 
         RectTransform overlayRect = CreateRect(
@@ -340,56 +305,6 @@ public class GameUI : OfficeMenuUI
         captureAnimation = null;
     }
 
-    private IEnumerator AnimateImpact(RectTransform effect, RectTransform target, float targetScale, bool waitForCaptures = false)
-    {
-        const float growSeconds = 0.5f;
-        const float accelerateSeconds = 1f;
-        const float settleSeconds = 0.4f;
-        const float flightSeconds = 0.38f;
-        Transform parent = effect.parent;
-        float elapsed = 0f;
-        float phase = 0f;
-        float totalSeconds = accelerateSeconds + settleSeconds + flightSeconds;
-        while (elapsed < totalSeconds)
-        {
-            if (pauseOverlay.activeSelf)
-            {
-                yield return null;
-                continue;
-            }
-
-            bool visible = !waitForCaptures || captureAnimation == null;
-            effect.gameObject.SetActive(visible);
-            if (visible)
-            {
-                if (elapsed < accelerateSeconds + settleSeconds)
-                {
-                    float settling = Mathf.Clamp01((elapsed - accelerateSeconds) / settleSeconds);
-                    const float startFrequency = 4.5f;
-                    const float peakFrequency = 14f;
-                    float frequency = elapsed < accelerateSeconds
-                        ? startFrequency * Mathf.Pow(peakFrequency / startFrequency, elapsed / accelerateSeconds)
-                        : Mathf.Lerp(peakFrequency, 1.5f, settling);
-                    phase += 2f * Mathf.PI * frequency * Time.unscaledDeltaTime;
-                    float amplitude = Mathf.SmoothStep(3f, 16f, elapsed / growSeconds) * (1f - settling);
-                    effect.localRotation = Quaternion.Euler(0f, 0f, amplitude * Mathf.Sin(phase));
-                    effect.localScale = Vector3.one * Mathf.SmoothStep(0.15f, 1f, elapsed / growSeconds);
-                    effect.anchoredPosition = Vector2.zero;
-                }
-                else
-                {
-                    float progress = Mathf.SmoothStep(0f, 1f, (elapsed - accelerateSeconds - settleSeconds) / flightSeconds);
-                    Vector2 destination = parent.InverseTransformPoint(target.position);
-                    effect.anchoredPosition = Vector2.Lerp(Vector2.zero, destination, progress);
-                    effect.localScale = Vector3.one * Mathf.Lerp(1f, targetScale, progress);
-                    effect.localRotation = Quaternion.identity;
-                }
-                elapsed += Time.unscaledDeltaTime;
-            }
-            yield return null;
-        }
-    }
-
     private void AddNameplate(Behaviour actor, string caption, Color characterColor, float width)
     {
         if (actor == null)
@@ -437,13 +352,16 @@ public class GameUI : OfficeMenuUI
         foreach (Nameplate label in nameplates)
             UpdateNameplate(label, view, viewChanged);
 
+        if (BossNoticeVisible)
+            UpdateBossNotice(view, bossActor.NoticePosition);
+
         if (rescueWarning.gameObject.activeSelf)
         {
             var parent = (RectTransform)rescueWarning.transform.parent;
-            if (view != null && bossScreenTop.z >= view.nearClipPlane && bossScreenTop.z <= view.farClipPlane &&
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, bossScreenTop, null, out Vector2 local))
+            if (TryGetBossLabelPosition(view, parent, out Vector2 local))
             {
-                rescueWarning.rectTransform.anchoredPosition = local + Vector2.up * 30f;
+                float offset = BossNoticeVisible ? 80f : 30f;
+                rescueWarning.rectTransform.anchoredPosition = local + Vector2.up * offset;
                 rescueWarning.alpha = 1f;
             }
             else
@@ -501,6 +419,15 @@ public class GameUI : OfficeMenuUI
         if (label.badge.gameObject.activeSelf != visible)
             label.badge.gameObject.SetActive(visible);
     }
+
+    private bool TryGetBossLabelPosition(Camera view, RectTransform layer, out Vector2 position)
+    {
+        position = default;
+        return view != null && bossScreenTop.z >= view.nearClipPlane && bossScreenTop.z <= view.farClipPlane &&
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, bossScreenTop, null, out position);
+    }
+
+    public void ShowBossNotice() => base.ShowBossNotice(bossActor.NoticePosition);
 
     public void ShowNiceSave(Vector3 worldPosition)
     {
@@ -585,67 +512,9 @@ public class GameUI : OfficeMenuUI
         return bottom;
     }
 
-    private void Update()
+    public void ShowSpeedUp(string message, float duration, bool playWarning = false)
     {
-        if (announcementBanner == null || !announcementBanner.activeSelf || announcementTimer <= 0f)
-            return;
-
-        announcementTimer -= Time.deltaTime;
-
-        if (announcementTimer <= 0f)
-        {
-            HideAnnouncement();
-        }
-    }
-
-    public void ShowSpeedUp(string message, float duration)
-    {
-        HideAnnouncement();
-        speedUpEffect.text = message;
-        speedUpAnimation = StartCoroutine(AnimateSpeedUp(message, duration));
-    }
-
-    private IEnumerator AnimateSpeedUp(string message, float duration)
-    {
-        RectTransform effect = speedUpEffect.rectTransform;
-        float started = Time.time;
-        yield return AnimateImpact(effect, announcementText.rectTransform,
-            announcementText.fontSize / speedUpEffect.fontSize, waitForCaptures: true);
-        speedUpEffect.gameObject.SetActive(false);
-        speedUpAnimation = null;
-        ShowAnnouncement(message, SpeedUpBannerColor, Mathf.Max(0.45f, duration - (Time.time - started)));
-    }
-
-    private void StopSpeedUp()
-    {
-        if (speedUpAnimation == null)
-            return;
-        StopCoroutine(speedUpAnimation);
-        speedUpAnimation = null;
-        speedUpEffect.gameObject.SetActive(false);
-    }
-
-    // Displays a banner at the top of the screen; durationSeconds <= 0 keeps it visible until hidden.
-    public void ShowAnnouncement(string message, Color backgroundColor, float durationSeconds = 2.5f)
-    {
-        if (announcementBanner == null)
-            return;
-
-        StopSpeedUp();
-        announcementText.text = message;
-        announcementBg.color = backgroundColor;
-        announcementTimer = durationSeconds;
-        announcementBanner.SetActive(true);
-    }
-
-    public void HideAnnouncement()
-    {
-        if (announcementBanner == null)
-            return;
-
-        StopSpeedUp();
-        announcementTimer = 0f;
-        announcementBanner.SetActive(false);
+        base.ShowSpeedUp(message, duration, () => captureAnimation != null, playWarning);
     }
 
     // Negative elapsed times mean that the corresponding effect is inactive.
@@ -702,6 +571,7 @@ public class GameUI : OfficeMenuUI
         captureAnimation = null;
         awaitingCaptureResult = false;
         capturesQueued = capturesShown = 0;
+        HideBossNotice();
         captureEffect.gameObject.SetActive(false);
         foreach (RectTransform mark in captureMarks)
             mark.gameObject.SetActive(false);
@@ -712,6 +582,8 @@ public class GameUI : OfficeMenuUI
 
         EventSystem.current.SetSelectedGameObject(null);
     }
+
+    internal FirstPlayGuide CreateFirstPlayGuide(Camera view) => FirstPlayGuide.Create(canvasObject.transform, view);
 
     // Displays the round result while leaving the frozen scene visible behind it.
     public void ShowResult(
@@ -743,6 +615,7 @@ public class GameUI : OfficeMenuUI
     {
         HideAnnouncement();
         SetRescueEffects(-1f, -1f);
+        HideBossNotice();
         niceSave.gameObject.SetActive(false);
 
         title.text = heading;

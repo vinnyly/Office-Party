@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -12,8 +13,11 @@ public class GameController : MonoBehaviour
     private const double RescueShakeStart = 7.0;
     private const double RescueDeadline = 12.0;
     private const int FinalRound = 3;
+    private const string NightmareRoundName = "Nightmare Round";
+    private const float RoundStartPause = 1.5f;
     private const double RandomSpeedInterval = 5.0;
-    private const int MinRandomSpeed = 4;
+    private const int MinRandomSpeed = 5;
+    private const int MinRandomSpeedWithLargerGroup = 3;
     private const int MaxRandomSpeed = 7;
     private const double SightBurstChance = 0.10;
     private const double SightBurstDuration = 0.5;
@@ -26,7 +30,9 @@ public class GameController : MonoBehaviour
         RoundTransition,
         CaptureLimitReached,
         Victory,
-        RescueTimedOut
+        RescueTimedOut,
+        VisualGuide,
+        RoundStarting
     }
 
     [SerializeField] private BoardGrid grid;
@@ -61,7 +67,7 @@ public class GameController : MonoBehaviour
     private int round1SpeedUps = 2; // 2 -> 3 -> 4 over 42s
 
     [SerializeField, Min(0f)]
-    private float nightmareStartSpeedBonus = 1f; // Jumps to 5 at Nightmare start
+    private float nightmareStartSpeedBonus = 1f; // Jumps to 5 at the start of Round 2
 
     [SerializeField, Min(0)]
     private int nightmareSpeedUps = 1; // 5 -> 6 over 56s
@@ -97,6 +103,7 @@ public class GameController : MonoBehaviour
 
     private GameSaveStore saves;
     private GameUI ui;
+    private FirstPlayGuide firstPlayGuide;
     private bool recordsLoaded;
 
     private int currentRound;
@@ -115,12 +122,14 @@ public class GameController : MonoBehaviour
 
     private double transitionTimer;
     private bool nextRoundPrepared;
+    private float roundStartRemaining;
 
     private System.Random finalRoundRandom;
     private readonly bool[] previouslyVisible = new bool[MaxPlayers];
+    private bool useSecondNotice;
     private int randomSpeed;
     private int BossSpeedReduction => activePlayers.Count >= 3 ? 1 : 0;
-    private int RandomSpeedMinimum => BossSpeedReduction == 0 ? MinRandomSpeed : 2;
+    private int RandomSpeedMinimum => BossSpeedReduction == 0 ? MinRandomSpeed : MinRandomSpeedWithLargerGroup;
     private int RandomSpeedMaximum => MaxRandomSpeed - BossSpeedReduction;
     private double nextRandomSpeedTime;
     private double sightBurstEndsAt;
@@ -134,10 +143,10 @@ public class GameController : MonoBehaviour
     private double holdElapsed;
     private double stunRemaining;
 
-    private string CurrentRoundName => $"Round {currentRound}";
+    private string CurrentRoundName => currentRound == FinalRound ? NightmareRoundName : $"Round {currentRound}";
 
     private double RoundTimeLeft => Math.Max(0, currentRoundDuration - roundElapsed);
-    private bool IsRoundActive => state == GameState.Playing || state == GameState.RoundTransition;
+    private bool IsRoundActive => state == GameState.Playing || state == GameState.RoundTransition || state == GameState.RoundStarting;
 
     private void OnEnable()
     {
@@ -150,6 +159,12 @@ public class GameController : MonoBehaviour
 
     private void OnDisable()
     {
+        if (firstPlayGuide != null)
+        {
+            firstPlayGuide.Close();
+            firstPlayGuide = null;
+            state = GameState.Starting;
+        }
         if (birdFlyby != null)
             birdFlyby.EndMatch();
         if (roundTwoObstacles != null)
@@ -285,7 +300,7 @@ public class GameController : MonoBehaviour
     // Starts a fresh match at Round 1 and saves the seed to use next time.
     public void Play()
     {
-        if (loadingNextGame || state == GameState.Playing || state == GameState.RoundTransition)
+        if (loadingNextGame || IsRoundActive || state == GameState.VisualGuide)
             return;
 
         if (!recordsLoaded)
@@ -321,22 +336,76 @@ public class GameController : MonoBehaviour
         totalElapsed = 0;
         seenSeconds = freeSeconds = holdElapsed = stunRemaining = 0;
         score = captureCount = 0;
+        useSecondNotice = false;
 
         BeginRoundConfig(1, Math.Max(0, round1SpeedUps));
 
         previousPlayers = new Vector3[activePlayers.Count];
-        state = GameState.Playing;
+        Camera view = Camera.main;
+        if (view != null && FirstPlayGuide.TryBegin(FirstPlayGuide.Game.AvoidTheBoss))
+        {
+            state = GameState.VisualGuide;
+            firstPlayGuide = ui.CreateFirstPlayGuide(view);
+            firstPlayGuide.StartCoroutine(ShowFirstPlayGuide(firstPlayGuide));
+            return;
+        }
 
-        ui.ShowPlaying();
-        if (birdFlyby != null)
-            birdFlyby.BeginMatch();
+        PrepareRoundStart();
+    }
+
+    private IEnumerator ShowFirstPlayGuide(FirstPlayGuide guide)
+    {
+        Vector3 playerCenter = Vector3.zero;
+        foreach (PlayerMovement player in activePlayers)
+            playerCenter += player.Position;
+        playerCenter = playerCenter / activePlayers.Count + Vector3.up * 0.7f;
+
+        yield return guide.ShowActors(playerCenter, 2f, "This is YOU", new Vector2(-110f, 180f), activePlayers);
+        Vector3 bossCenter = boss.transform.position + Vector3.up * 0.8f;
+        yield return guide.ShowActors(bossCenter, 2.35f, "This is your BOSS", new Vector2(0f, 145f), new[] { boss },
+            highlight: FirstPlayGuide.BossGlowColor);
+        yield return guide.ShowGrid(grid);
+
+        firstPlayGuide = null;
+        guide.Close();
+        PrepareRoundStart();
+    }
+
+    private void PrepareRoundStart()
+    {
+        state = GameState.RoundStarting;
+        roundStartRemaining = RoundStartPause;
+
+        if (currentRound == 1)
+            ui.ShowPlaying();
         ui.HideAnnouncement();
         UpdateHud();
+    }
+
+    private void TickRoundStart(float deltaTime)
+    {
+        roundStartRemaining -= deltaTime;
+        if (roundStartRemaining > 0f)
+            return;
+
+        state = GameState.Playing;
+        if (currentRound == 1)
+        {
+            if (birdFlyby != null)
+                birdFlyby.BeginMatch();
+        }
+        else if (roundTwoObstacles != null)
+        {
+            int typeLimit = currentRound == FinalRound ? 3 : 2;
+            int obstacleSeed = unchecked(currentSeed * 37 + (currentRound == FinalRound ? 24 : 23));
+            roundTwoObstacles.BeginRound(grid, boss, activePlayers, ui, obstacleSeed, typeLimit);
+        }
     }
 
     private void BeginRoundConfig(int roundNumber, int maxSpeedUps)
     {
         currentRound = roundNumber;
+        Array.Clear(previouslyVisible, 0, previouslyVisible.Length);
         roundElapsed = 0;
         speedUpsTriggered = 0;
         currentRoundMaxSpeedUps = maxSpeedUps;
@@ -364,6 +433,12 @@ public class GameController : MonoBehaviour
         if (state == GameState.RoundTransition)
         {
             TickRoundTransition(Time.deltaTime);
+            return;
+        }
+
+        if (state == GameState.RoundStarting)
+        {
+            TickRoundStart(Time.deltaTime);
             return;
         }
 
@@ -410,10 +485,7 @@ public class GameController : MonoBehaviour
     {
         Vector3 previousBoss = boss.transform.position;
         bool carrying = boss.Captive != null;
-        bool anyVisible = currentRound == FinalRound
-            ? CheckNewSightings()
-            : !carrying && boss.CanSeeAnyPlayer();
-        bool seen = !carrying && anyVisible;
+        bool seen = CheckSightings(carrying);
         Vector2Int? blockedCell = carrying || stunRemaining > 0 ? grid.WorldToCell(previousBoss) : null;
         PlayerMovement bumpRescuer = null;
         Vector2Int bumpDirection = Vector2Int.zero;
@@ -508,6 +580,7 @@ public class GameController : MonoBehaviour
         boss.Rescue(rescuer, away);
         stunRemaining = 3.0;
         boss.SetStunRemaining(stunRemaining);
+        OfficeSounds.PlayRescue();
         ui.ShowNiceSave(boss.CarryAnchor);
     }
 
@@ -547,23 +620,38 @@ public class GameController : MonoBehaviour
             boss.SetSpeed(boss.CurrentSpeed + runSpeedIncrement);
 
             bool finalSpeedUp = currentRound == 2 && speedUpsTriggered == currentRoundMaxSpeedUps;
-            ui.ShowSpeedUp(finalSpeedUp ? "Final speedup!" : "Boss is speeding up!", speedUpBannerDuration);
+            ui.ShowSpeedUp(finalSpeedUp ? "Final speedup!" : "Boss is speeding up!", speedUpBannerDuration,
+                playWarning: !finalSpeedUp);
         }
     }
 
-    private bool CheckNewSightings()
+    private bool CheckSightings(bool carrying)
     {
+        bool finalRound = currentRound == FinalRound;
         bool anyVisible = false;
+        bool newSighting = false;
         for (int i = 0; i < activePlayers.Count; i++)
         {
             bool visible = boss.IsVisible(activePlayers[i]);
-            if (visible && !previouslyVisible[i] && finalRoundRandom.NextDouble() < SightBurstChance)
-                sightBurstEndsAt = roundElapsed + SightBurstDuration;
+            if (visible && !previouslyVisible[i])
+            {
+                newSighting = true;
+                if (finalRound && finalRoundRandom.NextDouble() < SightBurstChance)
+                    sightBurstEndsAt = roundElapsed + SightBurstDuration;
+            }
 
             previouslyVisible[i] = visible;
             anyVisible |= visible;
         }
-        return anyVisible;
+
+        if (newSighting)
+        {
+            ui.ShowBossNotice();
+            OfficeSounds.PlayBossNotice(useSecondNotice);
+            useSecondNotice = !useSecondNotice;
+        }
+
+        return anyVisible && !carrying;
     }
 
     private void CheckRandomSpeedChange()
@@ -613,7 +701,6 @@ public class GameController : MonoBehaviour
                 startingSpeed = randomSpeed;
                 nextRandomSpeedTime = RandomSpeedInterval;
                 sightBurstEndsAt = 0;
-                Array.Clear(previouslyVisible, 0, previouslyVisible.Length);
             }
 
             if (boss.Captive == null && stunRemaining <= 0)
@@ -623,7 +710,7 @@ public class GameController : MonoBehaviour
             BeginRoundConfig(nextRound, isFinalRound ? 0 : Math.Max(0, nightmareSpeedUps));
 
             ui.ShowAnnouncement(
-                isFinalRound ? "Final Round!" : "Nightmare Round!",
+                $"{CurrentRoundName}!",
                 GameUI.NightmareBannerColor,
                 0f
             );
@@ -632,17 +719,7 @@ public class GameController : MonoBehaviour
         }
 
         if (transitionTimer >= roundCompletePause + nightmareIntroPause)
-        {
-            ui.HideAnnouncement();
-            state = GameState.Playing;
-            if (roundTwoObstacles != null)
-            {
-                int typeLimit = currentRound == FinalRound ? 3 : 2;
-                int obstacleSeed = unchecked(currentSeed * 37 + (currentRound == FinalRound ? 24 : 23));
-                roundTwoObstacles.BeginRound(grid, boss, activePlayers, ui, obstacleSeed, typeLimit);
-            }
-            UpdateHud();
-        }
+            PrepareRoundStart();
     }
 
     // Checks whether an active player touched or crossed the boss during this frame.

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -54,6 +55,8 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
         if (!fontSupportsArrows)
             arrowsIconSprite = CreateArrowsIconSprite(64, 32);
 
+        var poseMesh = new Mesh { name = "Player select pose measurement" };
+        var poseVertices = new List<Vector3>();
         for (int i = 0; i < slots.Length; i++)
         {
             if (!slots[i].IsReady || !slots[i].IsDeviceAvailable)
@@ -61,8 +64,16 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
             Vector3 feet = SlotPosition(i);
             Quaternion facing = Quaternion.LookRotation(Vector3.ProjectOnPlane(view.transform.position - feet, Vector3.up));
             previews[i] = Instantiate(workers[i], feet, facing);
+            Animator animator = previews[i].GetComponentInChildren<Animator>();
+            if (animator != null && animator.runtimeAnimatorController != null)
+                animator.Update(0f);
+            float sole = SkinnedPose.LowestPoint(previews[i].GetComponentsInChildren<SkinnedMeshRenderer>(),
+                poseMesh, poseVertices);
+            if (!float.IsPositiveInfinity(sole))
+                previews[i].transform.position += Vector3.up * (feet.y - sole);
             previews[i].SetActive(false);
         }
+        Destroy(poseMesh);
 
         BuildPlayerSlots();
         playButton = CreateButton("Continue", canvasRect, 0f, 260f, 48f, () =>
@@ -107,7 +118,8 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
         OfficeSounds.AddButtonClick(download);
         download.onClick.AddListener(() => Application.OpenURL(RemoteGamepadUrl));
         AddPhoneGuideLine("Phone Setup", "2. Download app on PHONE: Remote Gamepad (Android/iOS).", 15f, 12f, ref top);
-        AddPhoneGuideLine("Wi-Fi Setup", "3. Open device hotspot and connect phone(s) to it.\n- Windows: Settings > Network & internet > Mobile hotspot.\n- Mac: System Settings > General > Sharing > Internet Sharing.\n*Connecting phone via same Wi-Fi is an alternative, but some Wi-Fis only allow 1 phone.", 15f, 12f, ref top);
+        AddPhoneGuideLine("Wi-Fi Setup", "3a. FOR 1 PHONE, ensure both phone and device are on the same Wi-Fi.\n*Some Wi-Fis don't allow 2 phones.", 15f, 12f, ref top);
+        AddPhoneGuideLine("Hotspot Setup", "3b. FOR 2+ PHONES, open device hotspot and connect phone(s) to it.\n- Windows: Settings > Network & internet > Mobile hotspot.\n- Mac: System Settings > General > Sharing > Internet Sharing.", 15f, 12f, ref top);
         AddPhoneGuideLine("Connect", "4. Connect via app instructions and use default control.", 15f, 12f, ref top);
         AddPhoneGuideLine("Join", "5. Click Phone icon and move joystick to join!", 15f, 12f, ref top);
         phoneGuide.sizeDelta = new Vector2(PhoneGuideWidth, top + 8f);
@@ -390,7 +402,7 @@ public sealed class PlayerSelectMenu : OfficeMenuUI
                     view.stateText.text = "Arrow Keys";
                     break;
                 case PlayerControlMode.WaitingForGamepad:
-                    view.stateText.text = "Waiting...";
+                    view.stateText.text = "Waiting for phone control input";
                     break;
                 case PlayerControlMode.RemoteGamepad:
                     view.stateText.text = string.IsNullOrEmpty(slot.deviceLabel)

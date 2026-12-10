@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 public abstract class OfficeMenuUI : MonoBehaviour
@@ -18,6 +19,22 @@ public abstract class OfficeMenuUI : MonoBehaviour
     protected Sprite roundedSquareSprite;
     private Sprite pickerTileMask;
     protected readonly List<Object> generatedAssets = new List<Object>();
+
+    private static readonly Color SpeedUpBannerColor = new Color(0.84f, 0.24f, 0.16f, 0.96f);
+    private const float BossNoticeDuration = 0.7f;
+    private GameObject announcementBanner;
+    private Image announcementAccent;
+    private TMP_Text announcementText;
+    private TMP_Text speedUpEffect;
+    private Coroutine announcementExpiry;
+    private Coroutine speedUpAnimation;
+    private System.Func<bool> announcementsPaused;
+    private AudioSource speedUpWarningAudio;
+    private TMP_Text bossNotice;
+    private Vector3 bossNoticePosition;
+    private float bossNoticeStarted;
+
+    protected bool BossNoticeVisible => bossNotice != null && bossNotice.gameObject.activeSelf;
 
     protected static RectTransform CreateRect(
         string name,
@@ -59,6 +76,240 @@ public abstract class OfficeMenuUI : MonoBehaviour
         OfficeUITheme.StyleText(text, isTitle: name == "Title");
 
         return text;
+    }
+
+    protected TMP_Text CreateSkipPrompt(Transform parent, out Material glow)
+    {
+        TMP_Text label = CreateText("Skip Prompt", parent, new Vector2(-24f, 18f), new Vector2(200f, 40f), 24f);
+        label.rectTransform.anchorMin = label.rectTransform.anchorMax = label.rectTransform.pivot = new Vector2(1f, 0f);
+        label.rectTransform.anchoredPosition = new Vector2(-24f, 18f);
+        label.text = "Click to skip";
+        label.alignment = TextAlignmentOptions.BottomRight;
+        glow = new Material(label.fontSharedMaterial);
+        generatedAssets.Add(glow);
+        glow.EnableKeyword(ShaderUtilities.Keyword_Underlay);
+        glow.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, 0f);
+        glow.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, 0f);
+        glow.SetFloat(ShaderUtilities.ID_UnderlayDilate, 0.5f);
+        glow.SetFloat(ShaderUtilities.ID_UnderlaySoftness, 0.75f);
+        label.fontSharedMaterial = glow;
+        return label;
+    }
+
+    protected static void PulseSkipPrompt(Material glow)
+    {
+        const float period = 1.7f;
+        float pulse = 0.5f - 0.5f * Mathf.Cos(Time.unscaledTime * (2f * Mathf.PI / period));
+        Color color = OfficeUITheme.Amber;
+        color.a = Mathf.Lerp(0.18f, 0.9f, pulse);
+        glow.SetColor(ShaderUtilities.ID_UnderlayColor, color);
+    }
+
+    protected static bool SkipPressed()
+    {
+        Mouse mouse = Mouse.current;
+        return mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame ||
+            mouse.middleButton.wasPressedThisFrame || mouse.backButton.wasPressedThisFrame || mouse.forwardButton.wasPressedThisFrame);
+    }
+
+    protected static RectTransform CreateGuideTooltip(Transform parent, string message, Vector2 size)
+    {
+        RectTransform card = CreateRect("Guide Tooltip", parent, Vector2.zero, size);
+        Image background = card.gameObject.AddComponent<Image>();
+        OfficeUITheme.StylePanel(background, 3);
+        background.raycastTarget = false;
+        TMP_Text label = CreateText("Guide Text", card, Vector2.zero, size - new Vector2(24f, 8f), 23f);
+        label.text = message;
+        return card;
+    }
+
+    protected void BuildBossNotice(RectTransform layer)
+    {
+        bossNotice = CreateText("Boss Notice", layer, Vector2.zero, new Vector2(52f, 66f), 48f);
+        bossNotice.text = "!";
+        bossNotice.color = new Color32(255, 22, 44, 255);
+        bossNotice.fontStyle = FontStyles.Bold;
+        HideBossNotice();
+    }
+
+    protected void ShowBossNotice(Vector3 position)
+    {
+        bossNoticePosition = position;
+        bossNoticeStarted = Time.time;
+        bossNotice.gameObject.SetActive(true);
+    }
+
+    protected void HideBossNotice() => bossNotice.gameObject.SetActive(false);
+
+    protected void UpdateBossNotice(Camera view, Vector3? position)
+    {
+        float elapsed = Time.time - bossNoticeStarted;
+        if (elapsed >= BossNoticeDuration)
+        {
+            HideBossNotice();
+            return;
+        }
+
+        // Paper Toss's boss can duck out of view before the notice has finished.
+        bossNoticePosition = position ?? bossNoticePosition;
+        Vector3 screen = view != null ? view.WorldToScreenPoint(bossNoticePosition) : default;
+        var layer = (RectTransform)bossNotice.transform.parent;
+        if (view == null || screen.z < view.nearClipPlane || screen.z > view.farClipPlane ||
+            !RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, screen, null, out Vector2 local))
+        {
+            bossNotice.alpha = 0f;
+            return;
+        }
+
+        bossNotice.alpha = 1f;
+        bossNotice.rectTransform.anchoredPosition = local + Vector2.up * 16f;
+        bossNotice.rectTransform.localScale = Vector3.one * Mathf.SmoothStep(1.35f, 1f, elapsed / 0.15f);
+    }
+
+    protected void BuildAnnouncements(Transform parent, System.Func<bool> isPaused)
+    {
+        announcementsPaused = isPaused;
+        RectTransform banner = CreateRect("Announcement Banner", parent, new Vector2(0f, -106f), new Vector2(560f, 52f));
+        banner.anchorMin = banner.anchorMax = new Vector2(0.5f, 1f);
+        announcementBanner = banner.gameObject;
+
+        Image panel = announcementBanner.AddComponent<Image>();
+        OfficeUITheme.StylePanel(panel, 2);
+        panel.raycastTarget = false;
+        RectTransform accent = CreateRect("Announcement Accent", banner, new Vector2(8f, 0f), new Vector2(4f, 28f));
+        accent.anchorMin = accent.anchorMax = new Vector2(0f, 0.5f);
+        announcementAccent = accent.gameObject.AddComponent<Image>();
+        announcementAccent.raycastTarget = false;
+        announcementText = CreateText("Announcement Text", banner, Vector2.zero, new Vector2(530f, 46f), 26f);
+        announcementBanner.SetActive(false);
+
+        speedUpEffect = CreateText("Speed Up Effect", parent, Vector2.zero, new Vector2(880f, 86f), 48f);
+        speedUpEffect.color = new Color32(255, 22, 44, 255);
+        speedUpEffect.textWrappingMode = TextWrappingModes.NoWrap;
+        speedUpEffect.gameObject.SetActive(false);
+    }
+
+    protected void ShowSpeedUp(string message, float duration, System.Func<bool> isBlocked = null, bool playWarning = false)
+    {
+        HideAnnouncement();
+        speedUpEffect.text = message;
+        speedUpAnimation = StartCoroutine(AnimateSpeedUp(message, duration, isBlocked, playWarning ? PlaySpeedUpWarning : null));
+    }
+
+    private void PlaySpeedUpWarning()
+    {
+        if (speedUpWarningAudio == null)
+        {
+            speedUpWarningAudio = gameObject.AddComponent<AudioSource>();
+            speedUpWarningAudio.playOnAwake = false;
+        }
+        OfficeSounds.PlaySpeedUpWarning(speedUpWarningAudio);
+    }
+
+    private IEnumerator AnimateSpeedUp(string message, float duration, System.Func<bool> isBlocked, System.Action onShown)
+    {
+        float started = Time.time;
+        yield return AnimateImpact(speedUpEffect.rectTransform, announcementText.rectTransform,
+            announcementText.fontSize / speedUpEffect.fontSize, isBlocked, onShown);
+        speedUpEffect.gameObject.SetActive(false);
+        speedUpAnimation = null;
+        ShowAnnouncement(message, SpeedUpBannerColor, Mathf.Max(0.45f, duration - (Time.time - started)));
+    }
+
+    // A nonpositive duration keeps the banner visible until it is hidden explicitly.
+    public void ShowAnnouncement(string message, Color accentColor, float durationSeconds = 2.5f)
+    {
+        if (announcementBanner == null)
+            return;
+
+        HideAnnouncement();
+        announcementText.text = message;
+        announcementAccent.color = accentColor;
+        announcementBanner.SetActive(true);
+        if (durationSeconds > 0f)
+            announcementExpiry = StartCoroutine(ExpireAnnouncement(durationSeconds));
+    }
+
+    private IEnumerator ExpireAnnouncement(float durationSeconds)
+    {
+        yield return new WaitForSeconds(durationSeconds);
+        announcementExpiry = null;
+        announcementBanner.SetActive(false);
+    }
+
+    public void HideAnnouncement()
+    {
+        if (announcementBanner == null)
+            return;
+
+        if (speedUpAnimation != null)
+        {
+            StopCoroutine(speedUpAnimation);
+            speedUpAnimation = null;
+            speedUpEffect.gameObject.SetActive(false);
+        }
+
+        if (announcementExpiry != null)
+        {
+            StopCoroutine(announcementExpiry);
+            announcementExpiry = null;
+        }
+
+        announcementBanner.SetActive(false);
+    }
+
+    protected IEnumerator AnimateImpact(RectTransform effect, RectTransform target, float targetScale,
+        System.Func<bool> isBlocked = null, System.Action onShown = null)
+    {
+        const float growSeconds = 0.5f;
+        const float accelerateSeconds = 1f;
+        const float settleSeconds = 0.4f;
+        const float flightSeconds = 0.38f;
+        Transform parent = effect.parent;
+        float elapsed = 0f;
+        float phase = 0f;
+        float totalSeconds = accelerateSeconds + settleSeconds + flightSeconds;
+        while (elapsed < totalSeconds)
+        {
+            if (announcementsPaused())
+            {
+                yield return null;
+                continue;
+            }
+
+            bool visible = isBlocked?.Invoke() != true;
+            effect.gameObject.SetActive(visible);
+            if (visible)
+            {
+                onShown?.Invoke();
+                onShown = null;
+
+                if (elapsed < accelerateSeconds + settleSeconds)
+                {
+                    float settling = Mathf.Clamp01((elapsed - accelerateSeconds) / settleSeconds);
+                    const float startFrequency = 4.5f;
+                    const float peakFrequency = 14f;
+                    float frequency = elapsed < accelerateSeconds
+                        ? startFrequency * Mathf.Pow(peakFrequency / startFrequency, elapsed / accelerateSeconds)
+                        : Mathf.Lerp(peakFrequency, 1.5f, settling);
+                    phase += 2f * Mathf.PI * frequency * Time.unscaledDeltaTime;
+                    float amplitude = Mathf.SmoothStep(3f, 16f, elapsed / growSeconds) * (1f - settling);
+                    effect.localRotation = Quaternion.Euler(0f, 0f, amplitude * Mathf.Sin(phase));
+                    effect.localScale = Vector3.one * Mathf.SmoothStep(0.15f, 1f, elapsed / growSeconds);
+                    effect.anchoredPosition = Vector2.zero;
+                }
+                else
+                {
+                    float progress = Mathf.SmoothStep(0f, 1f, (elapsed - accelerateSeconds - settleSeconds) / flightSeconds);
+                    Vector2 destination = parent.InverseTransformPoint(target.position);
+                    effect.anchoredPosition = Vector2.Lerp(Vector2.zero, destination, progress);
+                    effect.localScale = Vector3.one * Mathf.Lerp(1f, targetScale, progress);
+                    effect.localRotation = Quaternion.identity;
+                }
+                elapsed += Time.unscaledDeltaTime;
+            }
+            yield return null;
+        }
     }
 
     protected static TMP_Text CreatePlayerScore(Transform hud, int number, float x, float scoreWidth = 42f)
@@ -351,32 +602,38 @@ public abstract class OfficeMenuUI : MonoBehaviour
     }
 
     protected Sprite CreateRoundedRectSprite(int size, float radius, float strokeWidth = 0f)
+        => CreateRoundedRectSprite(size, size, radius, strokeWidth);
+
+    protected Sprite CreateRoundedRectSprite(int width, int height, float radius, float strokeWidth)
     {
-        Sprite sprite = MakeRoundedRectSprite(size, radius, strokeWidth);
+        Sprite sprite = MakeRoundedRectSprite(width, height, radius, strokeWidth);
         generatedAssets.Add(sprite.texture);
         generatedAssets.Add(sprite);
         return sprite;
     }
 
     internal static Sprite MakeRoundedRectSprite(int size, float radius, float strokeWidth = 0f)
+        => MakeRoundedRectSprite(size, size, radius, strokeWidth);
+
+    private static Sprite MakeRoundedRectSprite(int width, int height, float radius, float strokeWidth)
     {
-        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+        Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false)
         {
             filterMode = FilterMode.Bilinear,
             wrapMode = TextureWrapMode.Clamp
         };
 
-        float half = size * 0.5f;
-        float innerHalf = half - radius;
-        Color[] pixels = new Color[size * size];
+        float halfWidth = width * 0.5f;
+        float halfHeight = height * 0.5f;
+        Color[] pixels = new Color[width * height];
 
-        for (int y = 0; y < size; y++)
+        for (int y = 0; y < height; y++)
         {
-            float py = Mathf.Abs(y + 0.5f - half) - innerHalf;
+            float py = Mathf.Abs(y + 0.5f - halfHeight) - (halfHeight - radius);
 
-            for (int x = 0; x < size; x++)
+            for (int x = 0; x < width; x++)
             {
-                float px = Mathf.Abs(x + 0.5f - half) - innerHalf;
+                float px = Mathf.Abs(x + 0.5f - halfWidth) - (halfWidth - radius);
                 float outside = Mathf.Sqrt(
                     Mathf.Max(px, 0f) * Mathf.Max(px, 0f) +
                     Mathf.Max(py, 0f) * Mathf.Max(py, 0f)
@@ -388,7 +645,7 @@ public abstract class OfficeMenuUI : MonoBehaviour
                 if (strokeWidth > 0f)
                     alpha *= Mathf.Clamp01(0.5f + signedDist + strokeWidth);
 
-                pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
+                pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
             }
         }
 
@@ -398,7 +655,7 @@ public abstract class OfficeMenuUI : MonoBehaviour
         float border = Mathf.Ceil(radius);
         Sprite sprite = Sprite.Create(
             tex,
-            new Rect(0, 0, size, size),
+            new Rect(0, 0, width, height),
             new Vector2(0.5f, 0.5f),
             100f,
             0,

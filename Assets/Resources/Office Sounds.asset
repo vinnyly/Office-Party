@@ -15,6 +15,13 @@ MonoBehaviour:
   wallBump: {fileID: 8300000, guid: 6b6a94dd7dd4b8f4a92b1477b41d208f, type: 3}
   obstacleBump: {fileID: 8300000, guid: 6ba8bc1e1ff308e4d839adaf92f73b3c, type: 3}
   capture: {fileID: 8300000, guid: eae96a97492fb5145ae15c7adbdbb8d4, type: 3}
-  mouseClick: {fileID: 8300000, guid: 91dda5afed884884c93c4b83b1f664fb, type: 3}
+  mouseClick: {fileID: 8300000, guid: 631d9949e7494c7286822b76dfaa64c0, type: 3}
   gameEnd: {fileID: 8300000, guid: b4f3ff9bfdbfe9042b553d3fc92bf707, type: 3}
   keyHit: {fileID: 8300000, guid: 2b24bad48c8d4d4f94dffaf446e8a837, type: 3}
+  speedUpWarning: {fileID: 8300000, guid: ece3b191d6d31184ca7f36f735e78e74, type: 3}
+  stunned: {fileID: 8300000, guid: 1690a92c5b10465ba3d42a351ab0df94, type: 3}
+  saved: {fileID: 8300000, guid: b31a3aacbf7740488b30ff4d7f509e9d, type: 3}
+  bossNotice1: {fileID: 8300000, guid: ce500cfb142241248986bae56ff93741, type: 3}
+  bossNotice2: {fileID: 8300000, guid: d2518fc3e66dddf4a836782886891578, type: 3}
+  paperTossNotice1: {fileID: 8300000, guid: 5082478b3cccea641bb1f808f64c8662, type: 3}
+  paperTossNotice2: {fileID: 8300000, guid: 41fa4396f4a64e22a8970e03a32ee34b, type: 3}

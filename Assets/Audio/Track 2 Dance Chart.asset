@@ -20,6 +20,7 @@ MonoBehaviour:
   approachBeats: 4.5
   fadeStart: 85.29
   lastBar: 52
+  overtimeLastBar: 0
   pattern: D.R.U.L. R.D.L.U. U.LR.D.L R.U.DL.U
   edits:
   - step: 0
@@ -588,3 +589,15 @@ MonoBehaviour:
     lane: 3
   - step: 414
     lane: 1
+  - step: 480
+    lane: -1
+  - step: 486
+    lane: -1
+  - step: 484
+    lane: -1
+  - step: 482
+    lane: -1
+  - step: 488
+    lane: -1
+  - step: 490
+    lane: -1

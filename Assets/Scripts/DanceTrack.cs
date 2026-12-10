@@ -27,8 +27,10 @@ public sealed class DanceTrack : ScriptableObject
     private float approachBeats = 3f;
     [SerializeField, Min(0f), Tooltip("Seconds into the song when the five-second fade begins.")]
     private float fadeStart = 90f;
-    [SerializeField, Min(0), Tooltip("Last playable bar, including that bar. Use zero to follow the track duration.")]
+    [SerializeField, Min(0), Tooltip("Last bar before overtime. Use zero to split the chart at the normal fade end.")]
     private int lastBar;
+    [SerializeField, Min(0), Tooltip("Final overtime bar and start of its fade. Use zero to fade at the end of the clip.")]
+    private int overtimeLastBar;
     [Tooltip("Repeating chart. Each L, D, U or R is one step, a dot is a rest, and spaces separate phrases.")]
     public string pattern = "L.D.U.R. U.L.R.D. L.DU.R.U D.R.LU.R";
     [SerializeField, HideInInspector] private List<Edit> edits = new List<Edit>();
@@ -38,6 +40,7 @@ public sealed class DanceTrack : ScriptableObject
     public int LastBar => lastBar;
     internal double FadeStart => fadeStart;
     internal double RoundEnd => FadeStart + FadeDuration;
+    internal bool HasOvertimeEndBar => overtimeLastBar > 0;
 
     private static readonly Regex Tempo = new Regex(@"(?<![\d.])(\d+(?:\.\d+)?)\s*bpm\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -53,7 +56,18 @@ public sealed class DanceTrack : ScriptableObject
 
     private string Steps => Regex.Replace(pattern ?? "", @"\s", "").ToUpperInvariant();
 
-    internal bool TryBuild(out DanceChart chart, double endTime = double.PositiveInfinity)
+    internal double BarStart(int zeroBasedBar, double secondsPerBeat) =>
+        beatOffsetMs / 1000.0 + (firstBeat + zeroBasedBar * 4.0) * secondsPerBeat;
+
+    internal double OvertimeFadeStart(double secondsPerBeat) => HasOvertimeEndBar
+        ? BarStart(overtimeLastBar - 1, secondsPerBeat)
+        : clip.length - FadeDuration;
+
+    internal bool TryBuildOvertime(out DanceChart chart) =>
+        TryBuild(out chart, overtime: true, overtimeEndBar: overtimeLastBar);
+
+    internal bool TryBuild(out DanceChart chart, double endTime = double.PositiveInfinity, bool overtime = false,
+        int extendedPreviewBar = -1, int overtimeEndBar = 0)
     {
         chart = null;
         string steps = Steps;
@@ -61,9 +75,24 @@ public sealed class DanceTrack : ScriptableObject
 
         var overrides = new Dictionary<int, int>(edits.Count);
         foreach (Edit edit in edits) overrides[edit.step] = edit.lane;
-        chart = new DanceChart(bpm, Math.Min(clip.length, endTime), beatOffsetMs / 1000.0,
-            firstBeat, stepsPerBeat, steps, overrides, lastBar);
-        return chart.Count > 0;
+        int firstStep = 0;
+        int subdivisions = Math.Max(1, stepsPerBeat);
+        int finalBar = overtime ? overtimeEndBar : lastBar;
+        if (extendedPreviewBar >= 0)
+        {
+            firstStep = extendedPreviewBar * 4 * subdivisions;
+            finalBar = 0;
+        }
+        else if (overtime)
+        {
+            double secondsPerBeat = 60.0 / bpm;
+            firstStep = lastBar > 0 ? lastBar * 4 * subdivisions :
+                (int)Math.Ceiling((RoundEnd - BarStart(0, secondsPerBeat)) / (secondsPerBeat / subdivisions));
+        }
+        double chartEnd = extendedPreviewBar >= 0 ? endTime : Math.Min(clip.length, endTime);
+        chart = new DanceChart(bpm, chartEnd, beatOffsetMs / 1000.0,
+            firstBeat, subdivisions, steps, overrides, finalBar, firstStep);
+        return chart.Count > 0 || extendedPreviewBar >= 0;
     }
 
 #if UNITY_EDITOR
@@ -97,14 +126,14 @@ internal sealed class DanceChart
     internal double LastTime { get; private set; }
 
     internal DanceChart(double bpm, double length, double offset, int firstBeat, int stepsPerBeat,
-        string steps, Dictionary<int, int> overrides, int lastBar = 0)
+        string steps, Dictionary<int, int> overrides, int lastBar, int firstStep)
     {
         secondsPerBeat = 60.0 / bpm;
         double start = offset + Math.Max(0, firstBeat) * secondsPerBeat;
         int subdivisions = Math.Max(1, stepsPerBeat);
         double stepDuration = secondsPerBeat / subdivisions;
         long stepLimit = lastBar > 0 ? (long)lastBar * 4 * subdivisions : long.MaxValue;
-        int firstStep = (int)Math.Max(0, Math.Ceiling(-start / stepDuration));
+        firstStep = Math.Max(firstStep, (int)Math.Max(0, Math.Ceiling(-start / stepDuration)));
         for (int step = firstStep; step < stepLimit && start + step * stepDuration < length; step++)
         {
             if (!overrides.TryGetValue(step, out int lane))
@@ -120,7 +149,10 @@ internal sealed class DanceChart
 internal sealed class DanceScore
 {
     internal const double HitWindow = 0.150;
+    internal const double GreatWindow = 0.090;
+    internal const double PerfectWindow = 0.045;
     internal const string Perfect = "Perfect";
+    internal const string Great = "Great";
     internal readonly int[] next = new int[4];
     internal int Hits { get; private set; }
     internal int Misses { get; private set; }
@@ -145,11 +177,7 @@ internal sealed class DanceScore
         {
             List<double> notes = chart.lanes[lane];
             while (next[lane] < notes.Count && time > notes[next[lane]] + HitWindow)
-            {
-                next[lane]++;
-                Misses++;
-                Streak = 0;
-            }
+                Miss(lane);
         }
         return Misses != before;
     }
@@ -161,24 +189,56 @@ internal sealed class DanceScore
         int index = next[lane];
         if (index == notes.Count || time < notes[index] - HitWindow) return null;
 
+        double offset = time - notes[index];
+        double error = Math.Abs(offset);
+        if (error <= PerfectWindow)
+        {
+            Hit(lane, offset, 1000);
+            return Perfect;
+        }
+        if (error <= GreatWindow)
+        {
+            Hit(lane, offset, 700);
+            return Great;
+        }
+        Hit(lane, offset, 350);
+        return "Good";
+    }
+
+    internal (int lane, int index, double time) NextNote(DanceChart chart, double after = double.NegativeInfinity)
+    {
+        var closest = (lane: -1, index: -1, time: double.PositiveInfinity);
+        for (int lane = 0; lane < next.Length; lane++)
+        {
+            int index = next[lane];
+            List<double> notes = chart.lanes[lane];
+            if (index < notes.Count && notes[index] <= after)
+            {
+                int found = notes.BinarySearch(after);
+                index = found < 0 ? ~found : found + 1;
+            }
+            if (index < notes.Count && notes[index] < closest.time)
+                closest = (lane, index, notes[index]);
+        }
+        return closest;
+    }
+
+    internal void HitGreat(int lane) => Hit(lane, 0, 700);
+
+    internal void Miss(int lane)
+    {
+        next[lane]++;
+        Misses++;
+        Streak = 0;
+    }
+
+    private void Hit(int lane, double offset, int points)
+    {
         next[lane]++;
         Hits++;
         BestStreak = Math.Max(BestStreak, ++Streak);
-        double offset = time - notes[index];
         LastOffsetMs = offset * 1000.0;
-        double error = Math.Abs(offset);
-        if (error <= 0.045)
-        {
-            Points += 1000;
-            return Perfect;
-        }
-        if (error <= 0.090)
-        {
-            Points += 700;
-            return "Great";
-        }
-        Points += 350;
-        return "Good";
+        Points += points;
     }
 
     internal string PenalizeOffTiming()

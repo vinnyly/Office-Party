@@ -26,6 +26,9 @@ MonoBehaviour:
   - {fileID: -203655887218126122, guid: 9d778d4cefd734d4b89128f2ed5d43f1, type: 3}
   - {fileID: -203655887218126122, guid: fb509133565e4b34a9832bf44ba9ce94, type: 3}
   - {fileID: -203655887218126122, guid: de17b57a17d8ec743bc631a31dd69e5f, type: 3}
+  feverSlap: {fileID: -203655887218126122, guid: 5d9ab136cf473c04ab7e1c93940cabde, type: 3}
+  duelWalk: {fileID: -203655887218126122, guid: 8a725c71fa57cba4f9679217112941bf, type: 3}
+  knockoutClip: {fileID: -203655887218126122, guid: 0eadd0ba980a6e14397daa148e9ba40a, type: 3}
   spectators:
   - characterName: npc
     cheer: {fileID: -203655887218126122, guid: daec91dd923d9c847affab13ad3203db, type: 3}

@@ -39,7 +39,7 @@ internal static class OfficeUITheme
                 ? ShadowMaterial(font, ref titleShadow)
                 : ShadowMaterial(font, ref bodyShadow);
         }
-        text.fontStyle = FontStyles.Normal;
+        text.fontStyle = isButton ? FontStyles.UpperCase : FontStyles.Normal;
         text.color = isButton ? Color.white : (Color)Ink;
     }
 
@@ -68,7 +68,7 @@ internal static class OfficeUITheme
         button.colors = colors;
         foreach (TMP_Text label in button.GetComponentsInChildren<TMP_Text>(true))
             StyleText(label, isButton: true);
-        button.gameObject.AddComponent<OfficeButtonMotion>().SetBackground(Amber);
+        button.GetComponent<OfficeButtonMotion>().SetBackground(Amber);
     }
 
     internal static void StyleWhiteResultButton(Button button, TMP_Text label)

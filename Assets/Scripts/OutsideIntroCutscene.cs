@@ -2,7 +2,6 @@ using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
 using UnityEngine.Playables;
 using UnityEngine.UI;
 using UnityEngine.Video;
@@ -10,6 +9,8 @@ using UnityEngine.Video;
 [DisallowMultipleComponent]
 public sealed class OutsideIntroCutscene : OfficeMenuUI
 {
+    private const float VideoLoadTimeoutSeconds = 20f;
+
     private static readonly (string name, string scene)[] Games =
     {
         ("Avoid the Boss", "Minigame 1"),
@@ -50,11 +51,14 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
     private double startedAt;
     private double shakeStartedAt;
     private bool shaking;
-    private TextMeshProUGUI skipPrompt;
+    private TMP_Text skipPrompt;
     private Material skipPromptGlow;
     private GameObject mainMenuVolume;
     private ResourceRequest menuBackgroundLoad;
     private VideoPlayer menuBackground;
+    private RawImage menuBackgroundImage;
+    private long firstMenuVideoFrame = -1;
+    private bool menuBackgroundFailed;
     private PlayerSelectMenu playerSelect;
     private string playerSelectReturnScene;
     private RectTransform gameSelect;
@@ -99,7 +103,7 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
         startButton.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnRight = volumeBar, selectOnDown = volumeBar };
         mainMenuVolume = volumeBar.transform.parent.gameObject;
         mainMenuVolume.SetActive(false);
-        skipPrompt = CreateSkipPrompt();
+        skipPrompt = CreateSkipPrompt(mainMenu.transform.parent, out skipPromptGlow);
         startButton.onClick.AddListener(() => ShowPlayerSelect(false));
 
         soundtrack = CreateLoopingSource(birdsChirping, 1f);
@@ -127,6 +131,15 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
             ShowGameSelect();
             yield break;
         }
+
+        PrepareMenuBackground();
+        if (SceneLoadTransition.IsActive)
+        {
+            skipPrompt.gameObject.SetActive(false);
+            while (SceneLoadTransition.IsActive) yield return null;
+            skipPrompt.gameObject.SetActive(true);
+        }
+
         head = worker.GetBoneTransform(HumanBodyBones.Head);
         soundtrack.Play();
 
@@ -161,34 +174,9 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
         activeCamera.clearFlags = CameraClearFlags.SolidColor;
         activeCamera.backgroundColor = Color.black;
         StopCutsceneEffects();
-        PrepareMenuBackground();
 
         yield return CutAt(17.5);
         ShowMainMenu();
-    }
-
-    private TextMeshProUGUI CreateSkipPrompt()
-    {
-        var label = new GameObject("Skip Prompt", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
-        RectTransform rect = label.rectTransform;
-        rect.SetParent(mainMenu.transform.parent, false);
-        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(1f, 0f);
-        rect.anchoredPosition = new Vector2(-24f, 18f);
-        rect.sizeDelta = new Vector2(200f, 40f);
-        label.text = "Click to skip";
-        label.fontSize = 24f;
-        label.alignment = TextAlignmentOptions.BottomRight;
-        OfficeUITheme.StyleText(label);
-        skipPromptGlow = new Material(label.fontSharedMaterial);
-        generatedAssets.Add(skipPromptGlow);
-        skipPromptGlow.EnableKeyword(ShaderUtilities.Keyword_Underlay);
-        skipPromptGlow.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, 0f);
-        skipPromptGlow.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, 0f);
-        skipPromptGlow.SetFloat(ShaderUtilities.ID_UnderlayDilate, 0.5f);
-        skipPromptGlow.SetFloat(ShaderUtilities.ID_UnderlaySoftness, 0.75f);
-        label.fontSharedMaterial = skipPromptGlow;
-        label.raycastTarget = false;
-        return label;
     }
 
     private void StopCutsceneEffects()
@@ -209,13 +197,29 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
         skipPrompt.gameObject.SetActive(false);
         CutTo(menuCamera);
         PrepareMenuBackground();
-        if (menuBackground != null && menuBackground.isPrepared)
+        if (menuBackground != null && menuBackground.isPaused && !menuBackgroundFailed)
             menuBackground.Play();
         mainMenu.SetActive(true);
         mainMenuVolume.SetActive(true);
         Cursor.visible = true;
         startButton.Select();
         PlayMenuTheme();
+    }
+
+    internal IEnumerator WaitForMenuBackground()
+    {
+        PrepareMenuBackground();
+
+        double deadline = Time.realtimeSinceStartupAsDouble + VideoLoadTimeoutSeconds;
+        while (!menuBackgroundFailed && (menuBackgroundImage == null || !menuBackgroundImage.enabled))
+        {
+            if (Time.realtimeSinceStartupAsDouble >= deadline)
+            {
+                Debug.LogWarning("Timed out waiting for the main menu background video to advance.", this);
+                yield break;
+            }
+            yield return null;
+        }
     }
 
     private void PrepareMenuBackground()
@@ -229,25 +233,85 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
     {
         if (activeCamera == playerSelectCamera) return;
         var clip = ((ResourceRequest)operation).asset as VideoClip;
-        if (clip == null) return;
+        if (clip == null)
+        {
+            menuBackgroundFailed = true;
+            Debug.LogWarning("The main menu background video could not be loaded.", this);
+            return;
+        }
 
-        // Prepare on the active controller while the menu camera is still disabled.
+        // The decoder writes to the same texture before and after the menu camera becomes visible.
+        var target = new RenderTexture((int)clip.width, (int)clip.height, 0, RenderTextureFormat.ARGB32)
+        {
+            name = "Main Menu Video",
+            wrapMode = TextureWrapMode.Clamp
+        };
+        generatedAssets.Add(target);
+        if (!target.Create())
+        {
+            menuBackgroundFailed = true;
+            Debug.LogWarning("Could not create the main menu video texture.", this);
+            return;
+        }
+        menuBackgroundImage = CreateMenuVideoBackdrop(target, clip);
         menuBackground = gameObject.AddComponent<VideoPlayer>();
         menuBackground.playOnAwake = false;
         menuBackground.clip = clip;
-        menuBackground.targetCamera = menuCamera;
-        menuBackground.renderMode = VideoRenderMode.CameraFarPlane;
-        menuBackground.aspectRatio = VideoAspectRatio.FitOutside;
+        menuBackground.renderMode = VideoRenderMode.RenderTexture;
+        menuBackground.targetTexture = target;
         menuBackground.audioOutputMode = VideoAudioOutputMode.None;
+        menuBackground.timeUpdateMode = VideoTimeUpdateMode.UnscaledGameTime;
+        if (menuBackground.canSetSkipOnDrop)
+            menuBackground.skipOnDrop = false;
         menuBackground.isLooping = true;
-        menuBackground.prepareCompleted += OnMenuBackgroundPrepared;
-        menuBackground.Prepare();
+        menuBackground.sendFrameReadyEvents = true;
+        menuBackground.frameReady += OnMenuVideoFrame;
+        menuBackground.errorReceived += OnMenuBackgroundError;
+        menuBackground.Play();
     }
 
-    private void OnMenuBackgroundPrepared(VideoPlayer video)
+    private RawImage CreateMenuVideoBackdrop(RenderTexture target, VideoClip clip)
     {
-        if (activeCamera == menuCamera)
-            video.Play();
+        var backdrop = new GameObject("Menu Video Backdrop", typeof(RectTransform), typeof(Canvas));
+        backdrop.transform.SetParent(menuCamera.transform, false);
+        generatedAssets.Add(backdrop);
+        var canvas = backdrop.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceCamera;
+        canvas.worldCamera = menuCamera;
+        canvas.planeDistance = Mathf.Lerp(menuCamera.nearClipPlane, menuCamera.farClipPlane, 0.99f);
+        canvas.sortingOrder = short.MinValue;
+
+        var rect = CreateRect("Video", backdrop.transform, Vector2.zero, Vector2.zero);
+        var image = rect.gameObject.AddComponent<RawImage>();
+        image.raycastTarget = false;
+        image.texture = target;
+        image.enabled = false;
+        var fit = rect.gameObject.AddComponent<AspectRatioFitter>();
+        fit.aspectRatio = (float)target.width / target.height;
+        if (clip.pixelAspectRatioNumerator > 0 && clip.pixelAspectRatioDenominator > 0)
+            fit.aspectRatio *= (float)clip.pixelAspectRatioNumerator / clip.pixelAspectRatioDenominator;
+        fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        return image;
+    }
+
+    private void OnMenuVideoFrame(VideoPlayer video, long frame)
+    {
+        if (frame < 0 || frame == firstMenuVideoFrame) return;
+        if (firstMenuVideoFrame < 0)
+        {
+            firstMenuVideoFrame = frame;
+            return;
+        }
+        menuBackgroundImage.enabled = true;
+        video.sendFrameReadyEvents = false;
+    }
+
+    private void OnMenuBackgroundError(VideoPlayer video, string message)
+    {
+        menuBackgroundFailed = true;
+        menuBackgroundImage.enabled = false;
+        video.sendFrameReadyEvents = false;
+        Debug.LogWarning($"The main menu background video could not be played: {message}", video);
     }
 
     private void PlayMenuTheme()
@@ -263,8 +327,8 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
     private void CutTo(Camera next)
     {
         if (activeCamera == next) return;
-        if (activeCamera == menuCamera && menuBackground != null)
-            menuBackground.Stop();
+        if (activeCamera == menuCamera && menuBackground != null && menuBackground.isPlaying)
+            menuBackground.Pause();
         // Each shot carries its own listener as well as its authored lens and framing.
         activeCamera.gameObject.SetActive(false);
         next.gameObject.SetActive(true);
@@ -295,11 +359,7 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
                 return;
             }
 
-            const float glowPeriod = 1.7f;
-            float pulse = 0.5f - 0.5f * Mathf.Cos(Time.unscaledTime * (2f * Mathf.PI / glowPeriod));
-            Color glow = OfficeUITheme.Amber;
-            glow.a = Mathf.Lerp(0.18f, 0.9f, pulse);
-            skipPromptGlow.SetColor(ShaderUtilities.ID_UnderlayColor, glow);
+            PulseSkipPrompt(skipPromptGlow);
         }
         if (!shaking) return;
 
@@ -307,13 +367,6 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
         float yaw = 2f * Mathf.Sin(seconds * 11f * 2f * Mathf.PI);
         Vector3 vertical = head.parent.InverseTransformDirection(Vector3.up);
         head.localRotation = Quaternion.AngleAxis(yaw, vertical) * restingHeadRotation;
-    }
-
-    private static bool SkipPressed()
-    {
-        Mouse mouse = Mouse.current;
-        return mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame ||
-            mouse.middleButton.wasPressedThisFrame || mouse.backButton.wasPressedThisFrame || mouse.forwardButton.wasPressedThisFrame);
     }
 
     private void ShowPlayerSelect(bool restore)
@@ -402,7 +455,11 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
         if (menuBackgroundLoad != null)
             menuBackgroundLoad.completed -= OnMenuBackgroundLoaded;
         if (menuBackground != null)
-            menuBackground.prepareCompleted -= OnMenuBackgroundPrepared;
+        {
+            menuBackground.frameReady -= OnMenuVideoFrame;
+            menuBackground.errorReceived -= OnMenuBackgroundError;
+            menuBackground.targetTexture = null;
+        }
         if (bossAnimation.IsValid())
             bossAnimation.Destroy();
         base.OnDestroy();
