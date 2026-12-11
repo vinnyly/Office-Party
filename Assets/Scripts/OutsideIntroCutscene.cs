@@ -56,8 +56,7 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
     private GameObject mainMenuVolume;
     private ResourceRequest menuBackgroundLoad;
     private VideoPlayer menuBackground;
-    private RawImage menuBackgroundImage;
-    private long firstMenuVideoFrame = -1;
+    private bool menuBackgroundFrameReady;
     private bool menuBackgroundFailed;
     private PlayerSelectMenu playerSelect;
     private string playerSelectReturnScene;
@@ -197,7 +196,7 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
         skipPrompt.gameObject.SetActive(false);
         CutTo(menuCamera);
         PrepareMenuBackground();
-        if (menuBackground != null && menuBackground.isPaused && !menuBackgroundFailed)
+        if (menuBackground != null && !menuBackgroundFailed)
             menuBackground.Play();
         mainMenu.SetActive(true);
         mainMenuVolume.SetActive(true);
@@ -211,11 +210,11 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
         PrepareMenuBackground();
 
         double deadline = Time.realtimeSinceStartupAsDouble + VideoLoadTimeoutSeconds;
-        while (!menuBackgroundFailed && (menuBackgroundImage == null || !menuBackgroundImage.enabled))
+        while (!menuBackgroundFrameReady && !menuBackgroundFailed)
         {
             if (Time.realtimeSinceStartupAsDouble >= deadline)
             {
-                Debug.LogWarning("Timed out waiting for the main menu background video to advance.", this);
+                Debug.LogWarning("Timed out waiting for the first frame of the main menu background video.", this);
                 yield break;
             }
             yield return null;
@@ -240,76 +239,35 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
             return;
         }
 
-        // The decoder writes to the same texture before and after the menu camera becomes visible.
-        var target = new RenderTexture((int)clip.width, (int)clip.height, 0, RenderTextureFormat.ARGB32)
-        {
-            name = "Main Menu Video",
-            wrapMode = TextureWrapMode.Clamp
-        };
-        generatedAssets.Add(target);
-        if (!target.Create())
-        {
-            menuBackgroundFailed = true;
-            Debug.LogWarning("Could not create the main menu video texture.", this);
-            return;
-        }
-        menuBackgroundImage = CreateMenuVideoBackdrop(target, clip);
+        // Decode and hold the opening frame on the controller while the menu camera is disabled.
         menuBackground = gameObject.AddComponent<VideoPlayer>();
         menuBackground.playOnAwake = false;
         menuBackground.clip = clip;
-        menuBackground.renderMode = VideoRenderMode.RenderTexture;
-        menuBackground.targetTexture = target;
+        menuBackground.targetCamera = menuCamera;
+        menuBackground.renderMode = VideoRenderMode.CameraFarPlane;
+        menuBackground.aspectRatio = VideoAspectRatio.FitOutside;
         menuBackground.audioOutputMode = VideoAudioOutputMode.None;
-        menuBackground.timeUpdateMode = VideoTimeUpdateMode.UnscaledGameTime;
-        if (menuBackground.canSetSkipOnDrop)
-            menuBackground.skipOnDrop = false;
         menuBackground.isLooping = true;
         menuBackground.sendFrameReadyEvents = true;
-        menuBackground.frameReady += OnMenuVideoFrame;
+        menuBackground.frameReady += OnMenuBackgroundFrameReady;
         menuBackground.errorReceived += OnMenuBackgroundError;
-        menuBackground.Play();
+        if (activeCamera == menuCamera)
+            menuBackground.Play();
+        else
+            menuBackground.Pause();
     }
 
-    private RawImage CreateMenuVideoBackdrop(RenderTexture target, VideoClip clip)
+    private void OnMenuBackgroundFrameReady(VideoPlayer video, long frame)
     {
-        var backdrop = new GameObject("Menu Video Backdrop", typeof(RectTransform), typeof(Canvas));
-        backdrop.transform.SetParent(menuCamera.transform, false);
-        generatedAssets.Add(backdrop);
-        var canvas = backdrop.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceCamera;
-        canvas.worldCamera = menuCamera;
-        canvas.planeDistance = Mathf.Lerp(menuCamera.nearClipPlane, menuCamera.farClipPlane, 0.99f);
-        canvas.sortingOrder = short.MinValue;
+        if (frame < 0 || video.texture == null) return;
 
-        var rect = CreateRect("Video", backdrop.transform, Vector2.zero, Vector2.zero);
-        var image = rect.gameObject.AddComponent<RawImage>();
-        image.raycastTarget = false;
-        image.texture = target;
-        image.enabled = false;
-        var fit = rect.gameObject.AddComponent<AspectRatioFitter>();
-        fit.aspectRatio = (float)target.width / target.height;
-        if (clip.pixelAspectRatioNumerator > 0 && clip.pixelAspectRatioDenominator > 0)
-            fit.aspectRatio *= (float)clip.pixelAspectRatioNumerator / clip.pixelAspectRatioDenominator;
-        fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
-        return image;
-    }
-
-    private void OnMenuVideoFrame(VideoPlayer video, long frame)
-    {
-        if (frame < 0 || frame == firstMenuVideoFrame) return;
-        if (firstMenuVideoFrame < 0)
-        {
-            firstMenuVideoFrame = frame;
-            return;
-        }
-        menuBackgroundImage.enabled = true;
+        menuBackgroundFrameReady = true;
         video.sendFrameReadyEvents = false;
     }
 
     private void OnMenuBackgroundError(VideoPlayer video, string message)
     {
         menuBackgroundFailed = true;
-        menuBackgroundImage.enabled = false;
         video.sendFrameReadyEvents = false;
         Debug.LogWarning($"The main menu background video could not be played: {message}", video);
     }
@@ -456,9 +414,8 @@ public sealed class OutsideIntroCutscene : OfficeMenuUI
             menuBackgroundLoad.completed -= OnMenuBackgroundLoaded;
         if (menuBackground != null)
         {
-            menuBackground.frameReady -= OnMenuVideoFrame;
+            menuBackground.frameReady -= OnMenuBackgroundFrameReady;
             menuBackground.errorReceived -= OnMenuBackgroundError;
-            menuBackground.targetTexture = null;
         }
         if (bossAnimation.IsValid())
             bossAnimation.Destroy();
